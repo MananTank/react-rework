@@ -17,6 +17,7 @@ import {
   nodeAt,
   pathTo,
   rootOf,
+  traceSources,
   type Tree,
   type TreeNode,
 } from "./engine/tree.ts"
@@ -36,6 +37,8 @@ export type Tab = (typeof TABS)[number]
 export type OpenFile = {
   location: SourceLocation
   isOpen: boolean
+  /** Whether hovering its code outlines what that made on the page. */
+  isHighlighting: boolean
   session: FileSession
 }
 
@@ -46,7 +49,8 @@ type State = {
   isOpen: boolean
   tree: Tree | null
   selected: TreeNode | null
-  hovered: TreeNode | null
+  /** Several when one piece of code made them all. */
+  hovered: TreeNode[]
   expanded: ReadonlySet<string>
   details: Details | null
   /** False while the source is still being read for more props and state. */
@@ -69,7 +73,7 @@ let state: State = {
   isOpen: false,
   tree: null,
   selected: null,
-  hovered: null,
+  hovered: [],
   expanded: new Set(),
   details: null,
   isSettled: true,
@@ -115,7 +119,9 @@ let refreshedAt = 0
 export function onCommit(root: FiberRoot) {
   followStructure()
   queueMicrotask(reapplyProps)
-  if (!state.isOpen && !state.isPicking) return
+  const isWatching =
+    state.isOpen || state.isPicking || state.files.some(({ isOpen }) => isOpen)
+  if (!isWatching) return
   if (root !== state.tree?.root || timer) return
   // The first commit shows up right away, and only a burst has to wait.
   const wait = Math.max(0, refreshedAt + REFRESH_MS - Date.now())
@@ -141,11 +147,13 @@ async function loadWanted() {
       const tree = await loadTree(root)
       const before = state.selected
       const selected = before && survivor(tree, before)
-      const hovered = state.hovered && tree.byId.get(state.hovered.id)
+      const hovered = () =>
+        state.hovered.flatMap(({ id }) => tree.byId.get(id) ?? [])
       await Promise.all([
         selected && locate(selected),
         selected && prepareDetails(selected),
-        hovered && locate(hovered),
+        ...hovered().map(locate),
+        state.files.length > 0 && traceSources(tree),
       ])
       // Something else was chosen in the meantime, so don't switch back.
       if (state.selected !== before) {
@@ -159,11 +167,15 @@ async function loadWanted() {
             ? state.expanded
             : new Set([...state.expanded, ...firstLevels(tree.nodes)]),
         selected,
-        hovered: state.hovered && (tree.byId.get(state.hovered.id) ?? null),
+        hovered: hovered(),
         details: selected && readDetails(selected),
         isSettled: true,
         changes: allChanges(),
       })
+      const sources = [...tree.bySource.keys()]
+      for (const { location, session } of state.files) {
+        session.trace(sources.filter(({ file }) => file === location.file))
+      }
     }
   } finally {
     loading = null
@@ -230,7 +242,7 @@ export async function open() {
 }
 
 export function startPicking() {
-  update({ isPicking: true, hovered: null, settings: null })
+  update({ isPicking: true, hovered: [], settings: null })
   void preload()
 }
 
@@ -251,32 +263,43 @@ export function visibleTabs({ tab, details, isSettled, changes }: State) {
   return { tabs, active: tabs.includes(tab) ? tab : "Tree" }
 }
 
-export const showTab = (tab: Tab) => update({ tab, hovered: null })
+export const showTab = (tab: Tab) => update({ tab, hovered: [] })
 
-export const stopPicking = () => update({ isPicking: false, hovered: null })
+export const stopPicking = () => update({ isPicking: false, hovered: [] })
 
 export async function hoverElement(element: Element | null) {
   const tree = element && (await treeAt(element))
   if (!state.isPicking) return
-  hover(tree ? nodeAt(tree, element) : null)
+  const node = tree && nodeAt(tree, element)
+  hover(node ? [node] : [])
 }
 
 export async function pickElement(element: Element) {
   const tree = await treeAt(element)
   const node = tree && nodeAt(tree, element)
   if (!node) return
-  update({ isPicking: false, isOpen: true, hovered: null })
+  update({ isPicking: false, isOpen: true, hovered: [] })
   await select(node)
 }
 
-export function hover(node: TreeNode | null) {
-  if (state.hovered === node) return
-  update({ hovered: node })
-  if (!node || node.location) return
-  void locate(node).then(() => {
-    if (state.hovered === node) update({ hovered: node })
+export function hover(nodes: TreeNode[]) {
+  const { hovered } = state
+  if (
+    nodes.length === hovered.length &&
+    nodes.every((node, i) => node === hovered[i])
+  ) {
+    return
+  }
+  update({ hovered: nodes })
+  if (nodes.every(({ location }) => location)) return
+  void Promise.all(nodes.map(locate)).then(() => {
+    if (state.hovered === nodes) update({ hovered: [...nodes] })
   })
 }
+
+/** Every node that these pieces of code made, such as each item of a list. */
+export const hoverSources = (sources: SourceLocation[]) =>
+  hover(sources.flatMap((source) => state.tree?.bySource.get(source) ?? []))
 
 async function select(node: TreeNode) {
   const expanded = new Set(state.expanded)
@@ -307,10 +330,10 @@ export function toggle(node: TreeNode, isExpanded: boolean) {
 }
 
 export const close = () =>
-  update({ isOpen: false, isPicking: false, hovered: null, settings: null })
+  update({ isOpen: false, isPicking: false, hovered: [], settings: null })
 
 export const openSettings = (pending: SourceLocation | null = null) =>
-  update({ settings: { pending }, hovered: null })
+  update({ settings: { pending }, hovered: [] })
 
 export const closeSettings = () => update({ settings: null })
 
@@ -355,7 +378,12 @@ export function viewFile(location: SourceLocation) {
   update({
     files: [
       ...files,
-      { location, isOpen: true, session: createSession(location) },
+      {
+        location,
+        isOpen: true,
+        isHighlighting: true,
+        session: createSession(location),
+      },
     ],
     stack: toTop(file),
     placements: {
@@ -367,21 +395,31 @@ export function viewFile(location: SourceLocation) {
       ),
     },
   })
+  // Its lines have to be known before the first edit moves them.
+  void preload()
 }
 
-const setFileOpen = (file: string, isOpen: boolean) =>
+const updateFile = (file: string, next: Partial<OpenFile>) =>
   update({
     files: state.files.map((open) =>
-      open.location.file === file ? { ...open, isOpen } : open
+      open.location.file === file ? { ...open, ...next } : open
     ),
+    // The pointer may never leave code that's gone.
+    hovered: [],
   })
 
-export const minimizeFile = (file: string) => setFileOpen(file, false)
+export const minimizeFile = (file: string) =>
+  updateFile(file, { isOpen: false })
 
 export function restoreFile(file: string) {
-  setFileOpen(file, true)
+  updateFile(file, { isOpen: true })
   bringToFront(file)
+  // Nothing kept up with the page while every window was closed.
+  void preload()
 }
+
+export const setHighlighting = (file: string, isHighlighting: boolean) =>
+  updateFile(file, { isHighlighting })
 
 export function closeFile(file: string) {
   const closed = state.files.find((open) => open.location.file === file)
@@ -392,6 +430,7 @@ export function closeFile(file: string) {
     files: state.files.filter(({ location }) => location.file !== file),
     stack: state.stack.filter((id) => id !== file),
     placements,
+    hovered: [],
   })
 }
 
@@ -421,7 +460,7 @@ export function removeNode(node: TreeNode) {
   const next = siblings[at + 1] ?? siblings[at - 1] ?? node.parent
   remove(node)
   if (next && isSelected) void selectInTree(next)
-  update({ hovered: null, changes: allChanges() })
+  update({ hovered: [], changes: allChanges() })
 }
 
 /* Copying */

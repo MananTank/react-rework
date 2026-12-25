@@ -69,6 +69,7 @@ export function createSession(first: SourceLocation) {
   let editor: FileEditor | null = null
   let version = ""
   let isClosed = false
+  let sources: SourceLocation[] = []
 
   // One at a time, so a save never crosses with a read of the same file.
   let queue: Promise<unknown> = Promise.resolve()
@@ -103,6 +104,7 @@ export function createSession(first: SourceLocation) {
           },
           onSave: () => void save(),
         })
+        editor.trace(sources)
         update({ status: "ready", readOnly: found.readOnly })
       } else await catchUp()
       if (!isClosed) editor.goTo(location.line)
@@ -181,6 +183,12 @@ export function createSession(first: SourceLocation) {
       return !state.isDirty
     },
     attach: (parent: HTMLElement) => editor?.attach(parent),
+    /** Takes the JSX in this file that the page has something from. */
+    trace(next: SourceLocation[]) {
+      sources = next
+      editor?.trace(next)
+    },
+    sourcesAt: (x: number, y: number) => editor?.sourcesAt(x, y) ?? [],
     destroy() {
       isClosed = true
       window.removeEventListener("focus", onFocus)

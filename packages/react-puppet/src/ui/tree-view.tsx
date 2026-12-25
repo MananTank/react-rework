@@ -101,7 +101,7 @@ export function TreeView() {
         aria-activedescendant={selectedId}
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
-        onPointerLeave={() => hover(null)}
+        onPointerLeave={() => hover([])}
       >
         {rows.map(({ node, depth }) => (
           <TreeRow
@@ -156,7 +156,7 @@ function TreeRow({
       aria-expanded={hasChildren ? isExpanded : undefined}
       data-menu-open={isMenuOpen || undefined}
       style={{ paddingInlineStart: 6 + Math.min(depth, MAX_INDENT) * INDENT }}
-      onPointerEnter={() => hover(node)}
+      onPointerEnter={() => hover([node])}
       onClick={() => void selectInTree(node)}
       onDoubleClick={() => toggle(node, !isExpanded)}
     >

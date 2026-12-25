@@ -1,6 +1,14 @@
 import { type MouseEvent, useLayoutEffect, useRef } from "react"
 import { type FileSession, useFile } from "../engine/file-session.ts"
-import { closeFile, minimizeFile, type OpenFile, openFile } from "../store.ts"
+import {
+  closeFile,
+  hover,
+  hoverSources,
+  minimizeFile,
+  type OpenFile,
+  openFile,
+  setHighlighting,
+} from "../store.ts"
 import { HeaderButton } from "./header-button.tsx"
 
 const lastParts = (file: string, count: number) =>
@@ -18,7 +26,7 @@ export function titleOf(file: string, files: OpenFile[]) {
 
 export function CodeView({
   title,
-  file: { location, session },
+  file: { location, isHighlighting, session },
 }: {
   title: string
   file: OpenFile
@@ -43,6 +51,12 @@ export function CodeView({
           </button>
         )}
         <HeaderButton
+          icon="highlight"
+          label="Highlight on hover"
+          isPressed={isHighlighting}
+          onClick={() => setHighlighting(file, !isHighlighting)}
+        />
+        <HeaderButton
           icon="editor"
           label="Open in editor"
           onClick={() => openFile(location)}
@@ -61,7 +75,7 @@ export function CodeView({
         />
       </header>
       {status === "ready" ? (
-        <Editor session={session} />
+        <Editor session={session} isHighlighting={isHighlighting} />
       ) : (
         <p className="code-note" role="status">
           {status === "missing"
@@ -74,13 +88,29 @@ export function CodeView({
   )
 }
 
-function Editor({ session }: { session: FileSession }) {
+function Editor({
+  session,
+  isHighlighting,
+}: {
+  session: FileSession
+  isHighlighting: boolean
+}) {
   const place = useRef<HTMLDivElement>(null)
   useLayoutEffect(
     () => (place.current ? session.attach(place.current) : undefined),
     [session]
   )
-  return <div ref={place} className="code" />
+  return (
+    <div
+      ref={place}
+      className="code"
+      data-highlighting={isHighlighting || undefined}
+      onPointerMove={({ clientX, clientY }) => {
+        if (isHighlighting) hoverSources(session.sourcesAt(clientX, clientY))
+      }}
+      onPointerLeave={() => hover([])}
+    />
+  )
 }
 
 const UnsavedDot = () => (

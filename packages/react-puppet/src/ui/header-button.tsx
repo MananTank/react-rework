@@ -4,10 +4,13 @@ import { Icon } from "./icons.tsx"
 export function HeaderButton({
   icon,
   label,
+  isPressed,
   onClick,
 }: {
   icon: ComponentProps<typeof Icon>["name"]
   label: string
+  /** Only for a button that switches something on and off. */
+  isPressed?: boolean
   onClick: MouseEventHandler<HTMLButtonElement>
 }) {
   return (
@@ -15,6 +18,7 @@ export function HeaderButton({
       type="button"
       className="icon-button"
       aria-label={label}
+      aria-pressed={isPressed}
       title={label}
       onClick={onClick}
     >

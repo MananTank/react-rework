@@ -15,8 +15,10 @@ import {
 } from "@codemirror/language"
 import { search, searchKeymap } from "@codemirror/search"
 import {
+  ChangeSet,
   Compartment,
   EditorState,
+  MapMode,
   StateEffect,
   StateField,
   type Text,
@@ -30,6 +32,8 @@ import {
   lineNumbers,
 } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
+import { jsxStart } from "./jsx.ts"
+import type { SourceLocation } from "./sources.ts"
 
 export type FileEditor = ReturnType<typeof createFileEditor>
 
@@ -169,8 +173,10 @@ export function createFileEditor({
         syntaxHighlighting(colors),
         theme,
         target,
-        EditorView.updateListener.of(({ docChanged }) => {
-          if (docChanged) checkDirty()
+        EditorView.updateListener.of(({ docChanged, changes }) => {
+          if (!docChanged) return
+          edits = edits.compose(changes)
+          checkDirty()
         }),
       ],
     }),
@@ -179,9 +185,31 @@ export function createFileEditor({
   /** Its element is taken out of the page while the window is minimized. */
   let place: StateEffect<unknown> | null = null
 
+  /** The text that the page runs, and what was typed since. */
+  let base = saved
+  let edits = ChangeSet.empty(base.length)
+  /**
+   * Where the JSX of each source starts in `base`, or null once it's gone.
+   * React keeps the line an element was first made at, even after a hot update,
+   * so saving has to move these along.
+   */
+  const starts = new Map<SourceLocation, number | null>()
+
+  const moved = (start: number | null) =>
+    start === null ? null : edits.mapPos(start, 1, MapMode.TrackAfter)
+
+  function rebase() {
+    if (base !== saved) {
+      for (const [source, start] of starts) starts.set(source, moved(start))
+    }
+    base = saved
+    edits = ChangeSet.empty(base.length)
+  }
+
   /** Undoing back to what's on disk makes it clean again. */
   function checkDirty() {
     const next = !view.state.doc.eq(saved)
+    if (!next) rebase()
     if (next === isDirty) return
     isDirty = next
     onDirty(next)
@@ -249,6 +277,30 @@ export function createFileEditor({
         place = view.scrollSnapshot()
         view.dom.remove()
       }
+    },
+
+    trace(sources: SourceLocation[]) {
+      for (const source of sources) {
+        if (starts.has(source) || source.line > base.lines) continue
+        const start = base.line(source.line).from + source.column - 1
+        // If not, the page runs another version of this file.
+        if (base.sliceString(start, start + 1) === "<") {
+          starts.set(source, start)
+        }
+      }
+    },
+
+    /** The traced JSX at a point on the screen. */
+    sourcesAt(x: number, y: number) {
+      const height = y - view.documentTop
+      const { top, bottom } = view.lineBlockAtHeight(height)
+      if (height < top || height > bottom) return []
+      const { pos, assoc } = view.posAndSideAtCoords({ x, y }, false)
+      const at = jsxStart(view.state, pos, assoc)
+      if (at === null) return []
+      return [...starts]
+        .filter(([, start]) => moved(start) === at)
+        .map(([source]) => source)
     },
 
     destroy: () => view.destroy(),

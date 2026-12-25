@@ -59,6 +59,10 @@ export const styles = /* css */ `
   white-space: nowrap;
 }
 
+.highlight:not([data-label]) .highlight-label {
+  display: none;
+}
+
 .highlight[data-label="inside"] .highlight-label {
   top: 4px;
   bottom: auto;
@@ -245,6 +249,11 @@ button {
   color: var(--muted);
 }
 
+.icon-button[aria-pressed="true"] {
+  background: oklch(0.7 0.15 250 / 0.22);
+  color: var(--accent);
+}
+
 .button {
   height: 24px;
   padding: 0 9px;
@@ -313,7 +322,7 @@ button {
     color: var(--text);
   }
 
-  .icon-button:hover {
+  .icon-button:not([aria-pressed="true"]):hover {
     background: var(--hover);
     color: var(--text);
   }
@@ -459,6 +468,12 @@ button {
   flex: 1;
   min-height: 0;
   border-top: 1px solid var(--line);
+}
+
+@media (hover: hover) {
+  .code[data-highlighting] .cm-line:not(.cm-target):hover {
+    background: var(--hover);
+  }
 }
 
 .code-bar {

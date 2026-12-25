@@ -34,6 +34,8 @@ export type TreeNode = {
   children: TreeNode[]
   /** One fiber, or every top-level fiber a server component returned. */
   fibers: Fiber[]
+  /** The spot in the bundle with the JSX that made it. */
+  usage: StackFrame | null
   /**
    * Where it's used, or where it's defined when a framework renders it.
    * Elements start without one, see `locate`.
@@ -47,6 +49,8 @@ export type Tree = {
   byId: Map<string, TreeNode>
   /** The closest component around each fiber, host elements included. */
   closest: WeakMap<Fiber, TreeNode>
+  /** What each piece of JSX made. Stays empty until `traceSources`. */
+  bySource: Map<SourceLocation, TreeNode[]>
 }
 
 type ServerInfo = ServerComponentInfo & { name: string }
@@ -136,6 +140,7 @@ function buildTree(root: FiberRoot): Tree {
     nodes: [],
     byId: new Map(),
     closest: new WeakMap(),
+    bySource: new Map(),
   }
 
   const add = (
@@ -174,6 +179,7 @@ function buildTree(root: FiberRoot): Tree {
           kind: "server",
           itemKey: null,
           fibers: [fiber],
+          usage,
           location: locationOf(frame),
         })
       }
@@ -192,6 +198,7 @@ function buildTree(root: FiberRoot): Tree {
             kind: isSuspense(fiber) ? "suspense" : "client",
             itemKey: fiber.key,
             fibers: [inner],
+            usage,
             location: locationOf(definition ?? usage),
           })
         }
@@ -215,6 +222,7 @@ function buildTree(root: FiberRoot): Tree {
             itemKey: fiber.key,
             text: typeof children === "string" ? children : undefined,
             fibers: [fiber],
+            usage,
             location: null,
           })
         }
@@ -237,12 +245,26 @@ function buildTree(root: FiberRoot): Tree {
 /** A page has thousands of elements, so each is only looked up when needed. */
 export async function locate(node: TreeNode) {
   if (node.kind !== "element" || node.location) return
-  const frame = usageFrame(node.fibers[0])
-  if (isUnresolved(frame)) await resolveFrames([frame])
-  node.location = isAppFrame(frame) ? locationOf(frame) : null
+  const { usage } = node
+  if (isUnresolved(usage)) await resolveFrames([usage])
+  node.location = isAppFrame(usage) ? locationOf(usage) : null
   if (node.location || !node.parent) return
   await locate(node.parent)
   node.location = node.parent.location
+}
+
+/** Looks up every node's JSX at once, to get from a file to its nodes. */
+export async function traceSources({ byId, bySource }: Tree) {
+  const nodes = [...byId.values()]
+  const unresolved = nodes.map(({ usage }) => usage).filter(isUnresolved)
+  if (unresolved.length > 0) await resolveFrames(unresolved)
+  for (const node of nodes) {
+    const source = locationOf(node.usage)
+    if (!source) continue
+    const made = bySource.get(source)
+    if (made) made.push(node)
+    else bySource.set(source, [node])
+  }
 }
 
 export function rootOf(element: Element): FiberRoot | null {

@@ -26,6 +26,8 @@ export type SourceLocation = {
 // React prefixes the URL of a server component's frame with its environment.
 const SERVER_URL = /^(?:about|rsc):\/\/React\/[^/]+\//
 const PACKAGE_PATH = /node_modules|next_dist|\/next\/dist\//
+// Next runs a hot update under the old bundle's URL, plus the module's id.
+const HOT_URL = /\/_next(\/static\/.+\?id=.+)/
 
 /**
  * Without `withReactPuppet`, it's known once a server frame names the build
@@ -34,11 +36,19 @@ const PACKAGE_PATH = /node_modules|next_dist|\/next\/dist\//
 let projectRoot = diskRoot && `${diskRoot}/`
 
 const locations = new Map<string, SourceLocation | null>()
+/** The next update has other code at the same URL, so these go by frame. */
+const hotLocations = new WeakMap<StackFrame, SourceLocation | null>()
 const creationFrames = new WeakMap<Error, StackFrame | null>()
 const definitionFrames = new WeakMap<object, StackFrame>()
 
 const frameKey = (frame: StackFrame) =>
   `${frame.fileName}:${frame.lineNumber}:${frame.columnNumber}`
+
+const isHot = ({ fileName = "" }: StackFrame) => HOT_URL.test(fileName)
+
+/** Undefined until it's resolved, and null when it has no source. */
+const lookUp = (frame: StackFrame) =>
+  isHot(frame) ? hotLocations.get(frame) : locations.get(frameKey(frame))
 
 function creationFrame(stack: Error | null | undefined) {
   if (!stack?.stack) return null
@@ -84,17 +94,17 @@ export function serverDefinitionFrame(info: ServerComponentInfo, from: Fiber) {
 }
 
 export const locationOf = (frame: StackFrame | null) =>
-  frame ? (locations.get(frameKey(frame)) ?? null) : null
+  frame ? (lookUp(frame) ?? null) : null
 
 export function isAppFrame(frame: StackFrame | null) {
   if (!frame) return false
-  const location = locations.get(frameKey(frame))
+  const location = lookUp(frame)
   // Without a source map the bundle URL is all there is to go on.
   return location ? location.isApp : !PACKAGE_PATH.test(frame.fileName ?? "")
 }
 
 export const isUnresolved = (frame: StackFrame | null): frame is StackFrame =>
-  frame !== null && !locations.has(frameKey(frame))
+  frame !== null && lookUp(frame) === undefined
 
 export async function resolveFrames(frames: StackFrame[]) {
   const pending = new Map(frames.map((frame) => [frameKey(frame), frame]))
@@ -102,9 +112,16 @@ export async function resolveFrames(frames: StackFrame[]) {
   const isServer = (frame: StackFrame) => SERVER_URL.test(frame.fileName ?? "")
   projectRoot ??= all.map(appFolder).find(Boolean) ?? null
   await Promise.all([
-    resolveClientFrames(all.filter((frame) => !isServer(frame))),
+    resolveClientFrames(
+      all.filter((frame) => !isServer(frame) && !isHot(frame))
+    ),
     resolveServerFrames(all.filter(isServer)),
+    resolveHotFrames(all.filter(isHot)),
   ])
+  for (const frame of frames.filter(isHot)) {
+    const same = pending.get(frameKey(frame)) ?? frame
+    hotLocations.set(frame, hotLocations.get(same) ?? null)
+  }
 }
 
 async function resolveClientFrames(frames: StackFrame[]) {
@@ -138,16 +155,48 @@ const serverBundle = ({ fileName = "" }: StackFrame) =>
 
 // A server bundle isn't served to the browser, so Next's dev server maps it.
 async function resolveServerFrames(frames: StackFrame[]) {
-  if (frames.length === 0) return
+  const found = await askNext(frames, true)
+  frames.forEach((frame, i) => locations.set(frameKey(frame), found[i]))
+}
+
+// Only the browser was sent a hot update's source map, inside of its code.
+async function resolveHotFrames(frames: StackFrame[]) {
+  const found = await askNext(
+    frames.map((frame) => ({ ...frame, fileName: hotBundle(frame) })),
+    false
+  )
+  frames.forEach((frame, i) => {
+    const location = found[i]
+    hotLocations.set(frame, location && { ...location, frame })
+  })
+}
+
+/** Next's dev server knows a browser bundle by its path on disk. */
+function hotBundle({ fileName = "" }: StackFrame) {
+  let folder: string | undefined
+  try {
+    // Written out in full, since Next replaces exactly this.
+    folder = process.env.__NEXT_DIST_DIR
+  } catch {
+    // Without a bundler that does, there's no `process` either.
+  }
+  return `file://${folder ?? ""}${fileName.match(HOT_URL)?.[1] ?? ""}`
+}
+
+async function askNext(
+  frames: StackFrame[],
+  isServer: boolean
+): Promise<(SourceLocation | null)[]> {
+  if (frames.length === 0) return []
   const body = {
     frames: frames.map((frame) => ({
-      file: serverBundle(frame),
+      file: isServer ? serverBundle(frame) : frame.fileName,
       methodName: frame.functionName ?? "<unknown>",
       line1: frame.lineNumber ?? null,
       column1: frame.columnNumber ?? null,
       arguments: [],
     })),
-    isServer: true,
+    isServer,
     isEdgeServer: false,
     isAppDirectory: true,
   }
@@ -161,21 +210,17 @@ async function resolveServerFrames(frames: StackFrame[]) {
   )
     .then((response) => (response.ok ? response.json() : []))
     .catch(() => [])
-  frames.forEach((frame, i) => {
+  return frames.map((frame, i) => {
     const original = results[i]?.value?.originalStackFrame
-    locations.set(
-      frameKey(frame),
-      original?.file
-        ? toLocation(
-            frame,
-            fullPath(original.file, frame),
-            {
-              lineNumber: original.line1 ?? undefined,
-              columnNumber: original.column1 ?? undefined,
-            },
-            original.ignored
-          )
-        : null
+    if (!original?.file) return null
+    return toLocation(
+      frame,
+      fullPath(original.file, frame),
+      {
+        lineNumber: original.line1 ?? undefined,
+        columnNumber: original.column1 ?? undefined,
+      },
+      original.ignored
     )
   })
 }

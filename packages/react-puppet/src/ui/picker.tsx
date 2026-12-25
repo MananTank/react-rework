@@ -27,48 +27,64 @@ export function Picker({ host }: { host: Element }) {
           }}
         />
       )}
-      {hovered && <Highlight node={hovered} />}
+      {hovered.length > 0 && <Highlights nodes={hovered} />}
     </>
   )
 }
 
-function Highlight({ node }: { node: TreeNode }) {
-  const box = useRef<HTMLDivElement>(null)
+function Highlights({ nodes }: { nodes: TreeNode[] }) {
+  const boxes = useRef<HTMLDivElement>(null)
 
   // The page can scroll or animate underneath, so follow it every frame.
   useEffect(() => {
     let frame = 0
     const follow = () => {
       frame = requestAnimationFrame(follow)
-      const el = box.current
-      if (!el) return
-      const rect = boundsOf(node)
-      el.hidden = !rect
-      if (!rect) return
-      el.style.translate = `${rect.left}px ${rect.top}px`
-      el.style.width = `${rect.width}px`
-      el.style.height = `${rect.height}px`
-      el.style.borderRadius = rect.radius
-      el.dataset.label = rect.top < 28 ? "inside" : "above"
+      if (!boxes.current) return
+      // Measured before any box moves, so the page is laid out only once.
+      const rects = nodes.map(boundsOf)
+      // They'd all say the same, so only the first one in view has a label.
+      const labeled = Math.max(0, rects.findIndex(isInView))
+      for (const [i, rect] of rects.entries()) {
+        const el = boxes.current.children[i] as HTMLElement
+        el.hidden = !rect
+        if (!rect) continue
+        el.style.translate = `${rect.left}px ${rect.top}px`
+        el.style.width = `${rect.width}px`
+        el.style.height = `${rect.height}px`
+        el.style.borderRadius = rect.radius
+        if (i !== labeled) delete el.dataset.label
+        else el.dataset.label = rect.top < 28 ? "inside" : "above"
+      }
     }
     follow()
     return () => cancelAnimationFrame(frame)
-  }, [node])
+  }, [nodes])
 
-  const { location } = node
   return (
-    <div ref={box} className="highlight" hidden>
-      <span className="highlight-label">
-        {node.name}
-        {location && (
-          <span className="highlight-file">
-            {location.file.split("/").at(-1)}:{location.line}
+    <div ref={boxes}>
+      {nodes.map(({ id, name, location }) => (
+        <div key={id} className="highlight" hidden>
+          <span className="highlight-label">
+            {name}
+            {location && (
+              <span className="highlight-file">
+                {location.file.split("/").at(-1)}:{location.line}
+              </span>
+            )}
           </span>
-        )}
-      </span>
+        </div>
+      ))}
     </div>
   )
 }
+
+const isInView = (rect: ReturnType<typeof boundsOf>) =>
+  rect !== null &&
+  rect.top < window.innerHeight &&
+  rect.top + rect.height > 0 &&
+  rect.left < window.innerWidth &&
+  rect.left + rect.width > 0
 
 function boundsOf(node: TreeNode) {
   const hosts = hostNodes(node)
