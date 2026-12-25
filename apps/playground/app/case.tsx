@@ -27,7 +27,7 @@ export function Case({
   return (
     <article className="grid gap-4 rounded-xl border p-4 sm:grid-cols-[240px_1fr] sm:gap-6">
       <div>
-        <h3 className="font-medium">{title}</h3>
+        <h3 className="text-lg font-medium">{title}</h3>
         <p className="mt-1 text-[13px] text-pretty text-muted-foreground">
           {todo}
         </p>

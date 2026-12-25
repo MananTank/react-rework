@@ -1,7 +1,13 @@
-import { type MouseEvent, useLayoutEffect, useRef } from "react"
+import {
+  type MouseEvent,
+  type PointerEvent,
+  useLayoutEffect,
+  useRef,
+} from "react"
 import { type FileSession, useFile } from "../engine/file-session.ts"
 import {
   closeFile,
+  followPointer,
   hover,
   hoverSources,
   minimizeFile,
@@ -100,13 +106,19 @@ function Editor({
     () => (place.current ? session.attach(place.current) : undefined),
     [session]
   )
+  const onHover = ({ clientX, clientY }: PointerEvent) => {
+    if (isHighlighting) hoverSources(session.sourcesAt(clientX, clientY))
+  }
   return (
     <div
       ref={place}
       className="code"
       data-highlighting={isHighlighting || undefined}
-      onPointerMove={({ clientX, clientY }) => {
-        if (isHighlighting) hoverSources(session.sourcesAt(clientX, clientY))
+      // Scrolling the code moves other lines under a pointer that rests.
+      onPointerOver={onHover}
+      onPointerMove={(event) => {
+        onHover(event)
+        followPointer(event)
       }}
       onPointerLeave={() => hover([])}
     />

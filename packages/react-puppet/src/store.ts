@@ -30,6 +30,7 @@ import {
   TREE,
   treePlacement,
 } from "./ui/placement.ts"
+import { reveal } from "./ui/reveal.ts"
 
 const TABS = ["Tree", "Props", "State", "Force", "Changes"] as const
 export type Tab = (typeof TABS)[number]
@@ -290,6 +291,8 @@ export function hover(nodes: TreeNode[]) {
   ) {
     return
   }
+  clearTimeout(settling)
+  settling = undefined
   update({ hovered: nodes })
   if (nodes.every(({ location }) => location)) return
   void Promise.all(nodes.map(locate)).then(() => {
@@ -300,6 +303,20 @@ export function hover(nodes: TreeNode[]) {
 /** Every node that these pieces of code made, such as each item of a list. */
 export const hoverSources = (sources: SourceLocation[]) =>
   hover(sources.flatMap((source) => state.tree?.bySource.get(source) ?? []))
+
+/** Rows and lines only crossed on the way to another don't move the page. */
+const SETTLE_MS = 150
+
+let settling: ReturnType<typeof setTimeout> | undefined
+
+/** Scrolls to what's hovered, once the pointer stays on it. */
+export function followPointer(move: { movementX: number; movementY: number }) {
+  // Scrolling can shift the tree's rows under a pointer that rests, and
+  // following those would scroll again. Safari calls that a move as well.
+  if (move.movementX === 0 && move.movementY === 0) return
+  // Once per hover, so scrolling away from it by hand stays possible.
+  settling ??= setTimeout(() => reveal(state.hovered), SETTLE_MS)
+}
 
 async function select(node: TreeNode) {
   const expanded = new Set(state.expanded)

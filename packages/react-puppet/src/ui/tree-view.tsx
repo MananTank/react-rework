@@ -8,7 +8,14 @@ import {
 } from "react"
 import { canRemove } from "../engine/structure.ts"
 import type { TreeNode } from "../engine/tree.ts"
-import { hover, removeNode, selectInTree, toggle, usePuppet } from "../store.ts"
+import {
+  followPointer,
+  hover,
+  removeNode,
+  selectInTree,
+  toggle,
+  usePuppet,
+} from "../store.ts"
 import { Icon } from "./icons.tsx"
 import { RowMenu } from "./row-menu.tsx"
 
@@ -156,7 +163,9 @@ function TreeRow({
       aria-expanded={hasChildren ? isExpanded : undefined}
       data-menu-open={isMenuOpen || undefined}
       style={{ paddingInlineStart: 6 + Math.min(depth, MAX_INDENT) * INDENT }}
-      onPointerEnter={() => hover([node])}
+      // Not onPointerEnter, which React skips when it comes from the page.
+      onPointerOver={() => hover([node])}
+      onPointerMove={followPointer}
       onClick={() => void selectInTree(node)}
       onDoubleClick={() => toggle(node, !isExpanded)}
     >
