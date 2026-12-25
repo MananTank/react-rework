@@ -28,7 +28,6 @@ type Drag = {
 /** What a window shrinks into. It can be dragged to any edge of the screen. */
 export function DockButton({
   icon,
-  text,
   isUnsaved,
   label,
   isActive = false,
@@ -39,7 +38,6 @@ export function DockButton({
   onPress,
 }: {
   icon: ComponentProps<typeof Icon>["name"]
-  text?: string
   isUnsaved?: boolean
   label: string
   isActive?: boolean
@@ -60,11 +58,10 @@ export function DockButton({
     wasDragged.current = false
 
     // Caught while still snapping, it continues from where it is.
-    const width = el.offsetWidth
-    const home = homeOf(dock, width)
+    const home = homeOf(dock)
     const rect = el.getBoundingClientRect()
     const shift = {
-      x: rect.left + (rect.width - width) / 2 - home.left,
+      x: rect.left + (rect.width - BUTTON_SIZE) / 2 - home.left,
       y: rect.top + (rect.height - BUTTON_SIZE) / 2 - home.top,
     }
     for (const animation of el.getAnimations()) {
@@ -119,8 +116,7 @@ export function DockButton({
     const nearest = at.hasMoved
       ? nearestDock(
           from.left + at.velocity.x * carry,
-          from.top + at.velocity.y * carry,
-          el.offsetWidth
+          from.top + at.velocity.y * carry
         )
       : dock
 
@@ -128,7 +124,7 @@ export function DockButton({
     el.style.translate = ""
 
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const to = homeOf(next, el.offsetWidth)
+    const to = homeOf(next)
     el.animate(
       [
         { translate: `${from.left - to.left}px ${from.top - to.top}px` },
@@ -162,7 +158,7 @@ export function DockButton({
         onPress(event.detail === 0)
       }}
     >
-      <DockFace icon={icon} text={text} isUnsaved={isUnsaved} />
+      <DockFace icon={icon} isUnsaved={isUnsaved} />
     </button>
   )
 }

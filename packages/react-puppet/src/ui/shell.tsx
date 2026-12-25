@@ -1,15 +1,14 @@
-import { useFile } from "../engine/file-session.ts"
+import { useHasUnsaved } from "../engine/file-session.ts"
 import {
-  type OpenFile,
   open,
   preload,
-  restoreFile,
+  restoreFiles,
   stopPicking,
   usePuppet,
 } from "../store.ts"
-import { CodeView, titleOf } from "./code-view.tsx"
+import { CodeView } from "./code-view.tsx"
 import { Panel } from "./panel.tsx"
-import { TREE } from "./placement.ts"
+import { CODE, TREE } from "./placement.ts"
 import { Surface } from "./surface.tsx"
 
 export function Shell() {
@@ -29,34 +28,26 @@ export function Shell() {
       >
         <Panel />
       </Surface>
-      {files.map((file) => (
-        <FileSurface
-          key={file.location.file}
-          file={file}
-          title={titleOf(file.location.file, files)}
-        />
-      ))}
+      {files.length > 0 && <FileSurface />}
     </>
   )
 }
 
-function FileSurface({ file, title }: { file: OpenFile; title: string }) {
-  const { isPicking } = usePuppet()
-  const { isDirty } = useFile(file.session)
-  const path = file.location.file
+function FileSurface() {
+  const { isPicking, isCodeOpen } = usePuppet()
+  const isUnsaved = useHasUnsaved()
   return (
     <Surface
-      id={path}
-      label={`Source of ${path}`}
+      id={CODE}
+      label="Files"
       icon="file"
-      text={title}
-      isUnsaved={isDirty}
-      buttonLabel={`Show ${title}${isDirty ? ", unsaved" : ""}`}
-      isExpanded={file.isOpen && !isPicking}
+      isUnsaved={isUnsaved}
+      buttonLabel={isUnsaved ? "Show files, unsaved" : "Show files"}
+      isExpanded={isCodeOpen && !isPicking}
       takesFocus
-      onPress={() => (isPicking ? stopPicking() : restoreFile(path))}
+      onPress={() => (isPicking ? stopPicking() : restoreFiles())}
     >
-      <CodeView title={title} file={file} />
+      <CodeView />
     </Surface>
   )
 }

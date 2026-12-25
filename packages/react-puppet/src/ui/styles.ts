@@ -1,5 +1,5 @@
 import { controlStyles } from "./controls/styles.ts"
-import { BUTTON_SIZE, MAX_BUTTON_WIDTH } from "./placement.ts"
+import { BUTTON_SIZE } from "./placement.ts"
 
 /** Lives in a shadow root, so the page's styles and these never meet. */
 export const styles = /* css */ `
@@ -119,37 +119,16 @@ export const styles = /* css */ `
 
 /* The badge and the button both show it, so one turns into the other. */
 .dock-face {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  width: max-content;
-  min-width: ${BUTTON_SIZE}px;
-  max-width: ${MAX_BUTTON_WIDTH}px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: ${BUTTON_SIZE}px;
   height: ${BUTTON_SIZE}px;
 }
 
 .dock-face svg {
-  flex: none;
   width: 18px;
   height: 18px;
-}
-
-.dock-face:has(.dock-name) {
-  padding-inline: 13px 16px;
-}
-
-.dock-face:has(.dock-name) svg {
-  width: 15px;
-  height: 15px;
-}
-
-.dock-name {
-  min-width: 0;
-  overflow: hidden;
-  font: 500 12px/18px system-ui, sans-serif;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 h2 {
@@ -204,6 +183,82 @@ h2 {
 .tabs button[aria-selected="true"] {
   background: var(--row-active);
   color: var(--value);
+}
+
+.file-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  /* However many tabs there are, some of the header is left to drag. */
+  margin-inline-end: 24px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: 8px;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.file-tabs + * {
+  margin-inline-start: auto;
+}
+
+.file-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 200px;
+  height: 28px;
+  padding-inline-end: 4px;
+  border-radius: 8px;
+  color: var(--label);
+}
+
+.file-tab[data-active] {
+  background: var(--row-active);
+  color: var(--value);
+}
+
+.file-tab [role="tab"] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 9px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.file-tab :focus-visible {
+  outline-offset: -2px;
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.file-tab[data-active] .file-close,
+.file-close:focus-visible {
+  opacity: 1;
+}
+
+.file-close svg {
+  width: 12px;
+  height: 12px;
 }
 
 .tab-count {
@@ -264,12 +319,13 @@ button {
 
 .dock-button {
   position: fixed;
-  /* Above any number of windows. */
-  z-index: 1000;
-  width: max-content;
+  /* Above both windows. */
+  z-index: 10;
+  width: ${BUTTON_SIZE}px;
+  height: ${BUTTON_SIZE}px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: ${BUTTON_SIZE / 2}px;
+  border-radius: 50%;
   background: var(--surface) padding-box;
   box-shadow:
     0 0 0 1px var(--line),
@@ -309,6 +365,20 @@ button {
   }
 
   .tabs button[aria-selected="false"]:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .file-tab:not([data-active]):hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .file-tab:hover .file-close {
+    opacity: 1;
+  }
+
+  .file-close:hover {
     background: var(--hover);
     color: var(--text);
   }
@@ -464,6 +534,13 @@ button {
   color: oklch(0.76 0.14 22);
 }
 
+.code-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .code {
   flex: 1;
   min-height: 0;
@@ -509,7 +586,10 @@ button {
 }
 
 .dock-face .unsaved {
-  margin-inline-start: 0;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  margin: 0;
 }
 
 .code-note {
@@ -544,15 +624,43 @@ button {
   min-height: 32px;
 }
 
-.reset {
+.change-actions {
+  display: flex;
+  gap: 6px;
   margin-top: 8px;
 }
 
 .change-text {
-  overflow: hidden;
+  min-width: 0;
   color: var(--muted);
+}
+
+.change-text p {
+  margin: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.change-text .change-outcome {
+  padding-bottom: 6px;
+  font-size: 11px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.change-outcome[data-problem] {
+  color: var(--changed);
+}
+
+.change-outcome button {
+  padding: 0;
+  border-radius: 3px;
+  color: var(--text);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .change b {

@@ -1,51 +1,66 @@
-import {
-  type MouseEvent,
-  type PointerEvent,
-  useLayoutEffect,
-  useRef,
-} from "react"
+import { type PointerEvent, useLayoutEffect, useRef } from "react"
+import { flushSync } from "react-dom"
 import { type FileSession, useFile } from "../engine/file-session.ts"
 import {
   closeFile,
   followPointer,
   hover,
   hoverSources,
-  minimizeFile,
+  minimizeFiles,
   type OpenFile,
   openFile,
   setHighlighting,
+  showFile,
+  usePuppet,
 } from "../store.ts"
+import {
+  ACTIVE_FILE_TAB_ID,
+  CODE_PANEL_ID,
+  FileTabs,
+  keepFocus,
+} from "./file-tabs.tsx"
 import { HeaderButton } from "./header-button.tsx"
+import { TREE } from "./placement.ts"
 
-const lastParts = (file: string, count: number) =>
-  file.split("/").slice(-count).join("/")
-
-/** Many files are called page.tsx, so those also get their folder's name. */
-export function titleOf(file: string, files: OpenFile[]) {
-  const name = lastParts(file, 1)
-  const isShared = files.some(
-    ({ location }) =>
-      location.file !== file && lastParts(location.file, 1) === name
-  )
-  return isShared ? lastParts(file, 2) : name
+export function CodeView() {
+  const { files, activeFile } = usePuppet()
+  const file = files.find(({ location }) => location.file === activeFile)
+  return file && <ActiveFile file={file} />
 }
 
-export function CodeView({
-  title,
-  file: { location, isHighlighting, session },
-}: {
-  title: string
-  file: OpenFile
-}) {
-  const { file } = location
+function ActiveFile({ file }: { file: OpenFile }) {
+  const { isHighlighting } = usePuppet()
+  const { location, session } = file
   const { status, isDirty } = useFile(session)
+  const header = useRef<HTMLElement>(null)
+
+  const close = (path: string, isKeyboard = false) => {
+    const el = header.current
+    if (!el) return
+    const root = el.getRootNode() as ShadowRoot
+    const hadFocus = root.activeElement?.closest("[data-window]")
+    keepFocus(el)
+    flushSync(() => closeFile(path))
+    if (isKeyboard) root.getElementById(ACTIVE_FILE_TAB_ID)?.focus()
+    if (hadFocus && !el.isConnected) {
+      // Escape needs the focus in a window, and this one went with its file.
+      root
+        .querySelector<HTMLElement>(`[data-window=${TREE}]`)
+        ?.focus({ preventScroll: true })
+    }
+  }
+
   return (
     <>
-      <header>
-        <h2 title={file}>
-          {title}
-          {isDirty && <UnsavedDot />}
-        </h2>
+      <header ref={header}>
+        <FileTabs
+          active={location.file}
+          onClose={({ location: { file }, session }, isKeyboard) => {
+            if (session.canClose()) close(file, isKeyboard)
+            // Its question shows below its own code.
+            else showFile(file)
+          }}
+        />
         {isDirty && (
           <button
             type="button"
@@ -60,7 +75,7 @@ export function CodeView({
           icon="highlight"
           label="Highlight on hover"
           isPressed={isHighlighting}
-          onClick={() => setHighlighting(file, !isHighlighting)}
+          onClick={() => setHighlighting(!isHighlighting)}
         />
         <HeaderButton
           icon="editor"
@@ -70,26 +85,27 @@ export function CodeView({
         <HeaderButton
           icon="minimize"
           label="Minimize"
-          onClick={() => minimizeFile(file)}
-        />
-        <HeaderButton
-          icon="close"
-          label="Close"
-          onClick={(event) => {
-            if (session.canClose()) close(rootOf(event), file)
-          }}
+          onClick={minimizeFiles}
         />
       </header>
-      {status === "ready" ? (
-        <Editor session={session} isHighlighting={isHighlighting} />
-      ) : (
-        <p className="code-note" role="status">
-          {status === "missing"
-            ? "The dev server has no source for this file."
-            : "Loading…"}
-        </p>
-      )}
-      <NoticeBar file={file} session={session} />
+      <div
+        key={location.file}
+        id={CODE_PANEL_ID}
+        className="code-panel"
+        role="tabpanel"
+        aria-labelledby={ACTIVE_FILE_TAB_ID}
+      >
+        {status === "ready" ? (
+          <Editor session={session} isHighlighting={isHighlighting} />
+        ) : (
+          <p className="code-note" role="status">
+            {status === "missing"
+              ? "The dev server has no source for this file."
+              : "Loading…"}
+          </p>
+        )}
+        <NoticeBar session={session} onClose={() => close(location.file)} />
+      </div>
     </>
   )
 }
@@ -102,10 +118,15 @@ function Editor({
   isHighlighting: boolean
 }) {
   const place = useRef<HTMLDivElement>(null)
-  useLayoutEffect(
-    () => (place.current ? session.attach(place.current) : undefined),
-    [session]
-  )
+  useLayoutEffect(() => {
+    const el = place.current
+    if (!el) return
+    const detach = session.attach(el)
+    // Typing and Cmd+S are for the code, once its window has the focus.
+    const { activeElement } = el.getRootNode() as ShadowRoot
+    if (activeElement === el.closest(".panel")) session.focus()
+    return detach
+  }, [session])
   const onHover = ({ clientX, clientY }: PointerEvent) => {
     if (isHighlighting) hoverSources(session.sourcesAt(clientX, clientY))
   }
@@ -125,21 +146,13 @@ function Editor({
   )
 }
 
-const UnsavedDot = () => (
-  <span className="unsaved" role="img" aria-label="Unsaved changes" />
-)
-
-/** The pressed button is about to go, and Escape needs the focus in a window. */
-function close(root: Node, file: string) {
-  ;(root as ShadowRoot)
-    .querySelector<HTMLElement>("[data-window=tree]")
-    ?.focus({ preventScroll: true })
-  closeFile(file)
-}
-
-const rootOf = (event: MouseEvent) => event.currentTarget.getRootNode()
-
-function NoticeBar({ file, session }: { file: string; session: FileSession }) {
+function NoticeBar({
+  session,
+  onClose,
+}: {
+  session: FileSession
+  onClose: () => void
+}) {
   const { notice, readOnly } = useFile(session)
   if (!notice) return readOnly && <p className="code-bar">{readOnly}</p>
 
@@ -148,15 +161,11 @@ function NoticeBar({ file, session }: { file: string; session: FileSession }) {
       <div className="code-bar" role="alert">
         <span>Save your changes before closing?</span>
         <BarButton label="Cancel" onClick={session.dismiss} />
-        <BarButton
-          label="Discard"
-          onClick={(event) => close(rootOf(event), file)}
-        />
+        <BarButton label="Discard" onClick={onClose} />
         <BarButton
           label="Save"
-          onClick={async (event) => {
-            const root = rootOf(event)
-            if (await session.save()) close(root, file)
+          onClick={async () => {
+            if (await session.save()) onClose()
           }}
         />
       </div>
@@ -184,14 +193,10 @@ function BarButton({
   onClick,
 }: {
   label: string
-  onClick: (event: MouseEvent) => unknown
+  onClick: () => unknown
 }) {
   return (
-    <button
-      type="button"
-      className="button"
-      onClick={(event) => void onClick(event)}
-    >
+    <button type="button" className="button" onClick={() => void onClick()}>
       {label}
     </button>
   )

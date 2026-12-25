@@ -3,13 +3,13 @@ import { bringToFront, moveWindow, usePuppet } from "../store.ts"
 import { DockButton } from "./dock-button.tsx"
 import { FloatingWindow } from "./floating-window.tsx"
 import type { Icon } from "./icons.tsx"
+import type { WindowId } from "./placement.ts"
 
 /** A round button that grows into a window and back. */
 export function Surface({
   id,
   label,
   icon,
-  text,
   isUnsaved,
   buttonLabel,
   isActive,
@@ -19,11 +19,9 @@ export function Surface({
   onPress,
   children,
 }: {
-  id: string
+  id: WindowId
   label: string
   icon: ComponentProps<typeof Icon>["name"]
-  /** Shown on the button beside the icon. */
-  text?: string
   isUnsaved?: boolean
   buttonLabel: string
   isActive?: boolean
@@ -34,7 +32,7 @@ export function Surface({
   onPress: () => void
   children: ReactNode
 }) {
-  const { stack, placements } = usePuppet()
+  const { front, placements } = usePuppet()
   const placement = placements[id]
   const [isWindowShown, setIsWindowShown] = useState(isExpanded)
   if (isExpanded && !isWindowShown) setIsWindowShown(true)
@@ -46,7 +44,6 @@ export function Surface({
     return (
       <DockButton
         icon={icon}
-        text={text}
         isUnsaved={isUnsaved}
         label={buttonLabel}
         isActive={isActive}
@@ -66,9 +63,8 @@ export function Surface({
       id={id}
       label={label}
       icon={icon}
-      text={text}
       isUnsaved={isUnsaved}
-      level={stack.indexOf(id)}
+      isInFront={front === id}
       isExpanded={isExpanded}
       placement={placement}
       hasFocus={hasFocus}

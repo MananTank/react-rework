@@ -18,7 +18,6 @@ import {
   ChangeSet,
   Compartment,
   EditorState,
-  MapMode,
   StateEffect,
   StateField,
   type Text,
@@ -34,6 +33,13 @@ import {
 import { tags } from "@lezer/highlight"
 import { componentLinks } from "./component-links.ts"
 import { type Definition, findDefinition } from "./definitions.ts"
+import {
+  difference,
+  follow,
+  moveTrace,
+  separatorOf,
+  traceText,
+} from "./file-text.ts"
 import { jsxStart } from "./jsx.ts"
 import type { SourceLocation } from "./sources.ts"
 
@@ -130,10 +136,6 @@ function languageOf(file: string) {
   })
 }
 
-/** Only this one splits lines, so any other ending is kept as it is. */
-const separatorOf = (text: string) =>
-  EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n")
-
 export function createFileEditor({
   file,
   text,
@@ -202,26 +204,17 @@ export function createFileEditor({
   let saved = view.state.doc
   /** Its element is taken out of the page while the window is minimized. */
   let place: StateEffect<unknown> | null = null
+  /** Sent to a line before it was in the page, so it takes the focus there. */
+  let takesFocus = false
 
-  /** The text that the page runs, and what was typed since. */
-  let base = saved
-  let edits = ChangeSet.empty(base.length)
-  /**
-   * Where the JSX of each source starts in `base`, or null once it's gone.
-   * React keeps the line an element was first made at, even after a hot update,
-   * so saving has to move these along.
-   */
-  const starts = new Map<SourceLocation, number | null>()
-
-  const moved = (start: number | null) =>
-    start === null ? null : edits.mapPos(start, 1, MapMode.TrackAfter)
+  const trace = traceText(file, saved)
+  /** What was typed since the text that the page runs. */
+  let edits = ChangeSet.empty(saved.length)
 
   function rebase() {
-    if (base !== saved) {
-      for (const [source, start] of starts) starts.set(source, moved(start))
-    }
-    base = saved
-    edits = ChangeSet.empty(base.length)
+    // Whoever saved it from elsewhere has moved the trace along already.
+    if (!trace.text.eq(saved)) moveTrace(trace, edits, saved)
+    edits = ChangeSet.empty(saved.length)
   }
 
   /** Undoing back to what's on disk makes it clean again. */
@@ -247,26 +240,9 @@ export function createFileEditor({
     /** Replaces only what differs, so the cursor and the scroll stay put. */
     setText(next: string) {
       view.dispatch({ effects: separator.reconfigure(separatorOf(next)) })
-      const { doc } = view.state
-      const nextDoc = view.state.toText(next)
-      const [before, after] = [doc.toString(), nextDoc.toString()]
-      const shorter = Math.min(before.length, after.length)
-      let start = 0
-      while (start < shorter && before[start] === after[start]) start++
-      let end = 0
-      while (
-        end < shorter - start &&
-        before[before.length - 1 - end] === after[after.length - 1 - end]
-      ) {
-        end++
-      }
-      saved = nextDoc
+      saved = view.state.toText(next)
       const transaction = view.state.update({
-        changes: {
-          from: start,
-          to: before.length - end,
-          insert: nextDoc.slice(start, after.length - end),
-        },
+        changes: difference(view.state.doc, saved),
         // Undoing it would bring back text that isn't on disk anymore.
         annotations: Transaction.addToHistory.of(false),
       })
@@ -275,17 +251,20 @@ export function createFileEditor({
       checkDirty()
     },
 
-    goTo(line: number) {
+    goTo(location: SourceLocation) {
       const { doc } = view.state
-      const { from } = doc.line(Math.min(Math.max(line, 1), doc.lines))
+      const start = follow(edits, trace.starts.get(location) ?? null)
+      const line = Math.min(Math.max(location.line, 1), doc.lines)
+      const { from } = start === null ? doc.line(line) : doc.lineAt(start)
       const scroll = EditorView.scrollIntoView(from, { y: "center" })
       if (!view.dom.isConnected) place = scroll
       view.dispatch({
         selection: { anchor: from },
         effects: [setTarget.of(from), scroll],
       })
-      // Escape and Cmd+S are for the window with the focus. A new one takes it.
+      // Escape and Cmd+S are for the window with the focus.
       if (view.dom.isConnected) view.focus()
+      else takesFocus = true
     },
 
     attach(parent: HTMLElement) {
@@ -293,24 +272,17 @@ export function createFileEditor({
       view.setRoot(parent.getRootNode() as ShadowRoot)
       if (place) view.dispatch({ effects: place })
       view.requestMeasure()
+      if (takesFocus) view.focus()
+      takesFocus = false
       return () => {
         place = view.scrollSnapshot()
         view.dom.remove()
       }
     },
 
-    trace(sources: SourceLocation[]) {
-      for (const source of sources) {
-        if (starts.has(source) || source.line > base.lines) continue
-        const start = base.line(source.line).from + source.column - 1
-        // If not, the page runs another version of this file.
-        if (base.sliceString(start, start + 1) === "<") {
-          starts.set(source, start)
-        }
-      }
-    },
+    focus: () => view.focus(),
 
-    /** The traced JSX at a point on the screen. */
+    /** The JSX at a point on the screen that the page has something from. */
     sourcesAt(x: number, y: number) {
       const height = y - view.documentTop
       const { top, bottom } = view.lineBlockAtHeight(height)
@@ -318,8 +290,8 @@ export function createFileEditor({
       const { pos, assoc } = view.posAndSideAtCoords({ x, y }, false)
       const at = jsxStart(view.state, pos, assoc)
       if (at === null) return []
-      return [...starts]
-        .filter(([, start]) => moved(start) === at)
+      return [...trace.starts]
+        .filter(([, start]) => follow(edits, start) === at)
         .map(([source]) => source)
     },
 

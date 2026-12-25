@@ -4,11 +4,19 @@ import {
   getFiberById,
   getFiberId,
   getReactWorkTagsForFiber,
+  getRenderer,
   setFiberId,
 } from "bippy"
 import { Fragment, isValidElement, type ReactElement } from "react"
-import { type Change, dropStates, editedProps, writeProp } from "./overrides.ts"
-import { hostNodes, type TreeNode } from "./tree.ts"
+import {
+  type Change,
+  type ChangeOf,
+  dropStates,
+  editedProps,
+  writeProp,
+} from "./overrides.ts"
+import { isServerFrame, usageFrame } from "./sources.ts"
+import { hostNodes, jsxOf, type TreeNode } from "./tree.ts"
 
 /**
  * Removing and repeating components.
@@ -30,8 +38,20 @@ type Edit = {
   type: unknown
   /** Props already changed by hand, for the copies to share. */
   props: Record<string, unknown>
-  change: Change
+  change: StructureChange
+  /** What it last saw, which only new data from the server replaces. */
+  seen: unknown
+  isFromServer: boolean
+  /**
+   * Set once the code makes this edit itself: how many children more that has
+   * around it. It holds on until the page runs that code.
+   */
+  shift: number | null
+  /** The props its component had when the server's data had the edit in it. */
+  landedWith: WeakSet<object>
 }
+
+type StructureChange = ChangeOf<"removed" | "instances">
 
 type Patch = { edits: Edit[]; restore: () => void }
 
@@ -57,7 +77,7 @@ export const originalType = (type: unknown): unknown =>
 type Place = { owner: Fiber; path: Step[] }
 
 /** memo() with a comparator adds a fiber around the one the tree shows. */
-function outerFiber(fiber: Fiber) {
+export function outerFiber(fiber: Fiber) {
   const { MemoComponent } = getReactWorkTagsForFiber(fiber)
   return fiber.return?.tag === MemoComponent ? fiber.return : fiber
 }
@@ -121,6 +141,23 @@ function repeatOf({ owner, path }: Place) {
     )
 }
 
+const COPY = "puppet-copy-"
+
+/** Which of the copies a fiber is in, if any. */
+export function copyAround(
+  fiber: Fiber
+): { change: Change; index: number } | null {
+  for (let at: Fiber | null = fiber; at; at = at.return) {
+    if (!at.key?.startsWith(COPY)) continue
+    const place = placeOf(at)
+    const repeat = place && repeatOf(place)
+    return repeat
+      ? { change: repeat.change, index: Number(at.key.slice(COPY.length)) }
+      : null
+  }
+  return null
+}
+
 /** Without these there's no page left to inspect. */
 const isDocument = (node: TreeNode) =>
   hostNodes(node).some(({ nodeName }) => /^(?:html|head|body)$/i.test(nodeName))
@@ -140,10 +177,10 @@ export function countOf(node: TreeNode): number | null {
 
 /* Changing it */
 
-export const structureChanges = (): Change[] => [
+export const structureChanges = (): StructureChange[] => [
   ...new Set(
     [...patches.values()].flatMap(({ edits }) =>
-      edits.map(({ change }) => change)
+      edits.filter(({ shift }) => shift === null).map(({ change }) => change)
     )
   ),
 ]
@@ -151,8 +188,10 @@ export const structureChanges = (): Change[] => [
 export function remove(node: TreeNode) {
   if (!canRemove(node)) return
   const added: [number, Edit][] = []
-  const change: Change = {
+  const change: StructureChange = {
+    kind: "removed",
     id: `remove-${node.id}`,
+    jsx: jsxOf(node),
     label: "removed",
     component: node.name,
     undo: () => {
@@ -180,13 +219,20 @@ export function setCount(node: TreeNode, wanted: number) {
   if (repeat) {
     if (count === 1) return dropEdit(ownerId, repeat)
     repeat.count = count
-    repeat.change = { ...repeat.change, to: count }
+    if (repeat.change.kind === "instances") {
+      repeat.change = { ...repeat.change, to: count }
+    }
     renderAgain(place.owner)
     return
   }
   if (count === 1) return
+  const fiberId = getFiberId(innerFiber(fiber))
   const edit = newEdit(fiber, place.path, count, {
+    kind: "instances",
     id: `count-${node.id}`,
+    jsx: jsxOf(node),
+    fiberId,
+    shared: editedProps(fiberId),
     label: "instances",
     component: node.name,
     from: 1,
@@ -201,16 +247,21 @@ function newEdit(
   fiber: Fiber,
   path: Step[],
   count: number,
-  change: Change
+  change: StructureChange
 ): Edit {
   const fiberId = getFiberId(innerFiber(fiber))
+  const outer = outerFiber(fiber)
   return {
     path,
     count,
     fiberId,
-    type: outerFiber(fiber).elementType,
+    type: outer.elementType,
     props: editedProps(fiberId),
     change,
+    seen: null,
+    isFromServer: isServerFrame(usageFrame(outer)),
+    shift: null,
+    landedWith: new WeakSet(),
   }
 }
 
@@ -270,6 +321,114 @@ export function followStructure() {
   for (const ownerId of patches.keys()) {
     if (!getFiberById(ownerId)) patches.delete(ownerId)
   }
+  // React may also render new data without showing it yet.
+  landEdits(({ landedWith }, owner) => {
+    const props = owner && propsOf(owner)
+    return Boolean(props && landedWith.has(props))
+  })
+}
+
+/* Once the code makes an edit itself */
+
+/** For a page that never says that it runs the new code. */
+const LANDING_MS = 10_000
+
+export function settleStructure(change: Change, shift: number) {
+  const settled: Edit[] = []
+  for (const { edits } of patches.values()) {
+    for (const edit of edits) {
+      if (edit.change !== change) continue
+      edit.shift = shift
+      settled.push(edit)
+    }
+  }
+  setTimeout(() => landEdits((edit) => settled.includes(edit)), LANDING_MS)
+}
+
+/** Drops edits that would now repeat what the code does. */
+function landEdits(isReady: (edit: Edit, owner: Fiber | null) => boolean) {
+  for (const [ownerId, { edits }] of patches) {
+    const owner = getFiberById(ownerId)
+    for (const edit of edits.filter((edit) => isReady(edit, owner))) {
+      const { path, shift } = edit
+      dropEdit(ownerId, edit)
+      // What comes after it among its siblings has moved.
+      const at = path.length - 1
+      for (const other of edits) {
+        const step = other.path[at]
+        const isAfter = typeof step === "number" && step > Number(path[at])
+        if (isAfter && isSamePath(path.slice(0, at), other.path.slice(0, at))) {
+          other.path = other.path.with(at, step + (shift ?? 0))
+        }
+      }
+    }
+  }
+}
+
+type Family = { current: unknown }
+type FindFamily = (type: unknown) => Family | undefined
+
+type Refreshing = {
+  scheduleRefresh?: (root: unknown, update: unknown) => void
+  setRefreshHandler?: (findFamily: FindFamily) => void
+}
+
+const followed = new WeakSet<object>()
+/** Tells React which types are versions of the same component. */
+let findFamily: FindFamily | null = null
+/** One for each component with a wrapper, for when nothing else has it. */
+const families = new WeakMap<object, Family>()
+
+/**
+ * Fast Refresh finds a component by its own code, and a wrapper isn't that. So
+ * the wrappers come off for a moment, and go back around the new code. Has to
+ * be there before the first refresh, to know how that finds a component.
+ */
+export function followRefresh(fiber: Fiber) {
+  const renderer = getRenderer(fiber) as Refreshing | null
+  if (!renderer?.scheduleRefresh || followed.has(renderer)) return
+  followed.add(renderer)
+  const { scheduleRefresh, setRefreshHandler } = renderer
+  renderer.scheduleRefresh = (root, update) => {
+    // This brings new code for the browser. The server sends its own.
+    landEdits(({ shift, isFromServer }) => shift !== null && !isFromServer)
+    const wrapped = [...patches].filter(([id]) => isInRoot(id, root))
+    for (const [, patch] of wrapped) patch.restore()
+    scheduleRefresh(root, update)
+    for (const [ownerId, patch] of wrapped) {
+      const latest = getFiberById(ownerId)
+      if (!latest) continue
+      patch.restore = wrapOutput(latest, patch.edits)
+      renderAgain(latest)
+    }
+  }
+  renderer.setRefreshHandler = (next) => {
+    findFamily = next
+    setRefreshHandler?.(familyOf)
+  }
+}
+
+/**
+ * New data from the server names a component in a new way each time. React then
+ * compares its type, and would start over from one that has a wrapper.
+ */
+function familyOf(type: unknown): Family | undefined {
+  const own = unwrapLazy(type)
+  const isWrapped = typeof own === "function" || typeof own === "object"
+  const family = isWrapped && own ? families.get(own) : undefined
+  return family ? (findFamily?.(own) ?? family) : findFamily?.(type)
+}
+
+function keepFamily(owner: Fiber, original: object) {
+  families.set(original, { current: original })
+  const renderer = getRenderer(owner) as Refreshing | null
+  renderer?.setRefreshHandler?.(findFamily ?? (() => undefined))
+}
+
+function isInRoot(fiberId: number, root: unknown) {
+  let fiber = getFiberById(fiberId)
+  while (fiber?.return) fiber = fiber.return
+  return fiber?.stateNode === root
 }
 
 /* Editing what a component returns */
@@ -287,6 +446,13 @@ function renderAgain(owner: Fiber) {
 
 type Render = (...args: unknown[]) => unknown
 
+function propsOf(owner: Fiber): object {
+  const { ClassComponent } = getReactWorkTagsForFiber(owner)
+  return owner.tag === ClassComponent
+    ? (owner.stateNode as unknown as { props: object }).props
+    : owner.memoizedProps
+}
+
 /** Returns a way to put the component's own code back. */
 function wrapOutput(owner: Fiber, edits: Edit[]) {
   const { ClassComponent, ForwardRef } = getReactWorkTagsForFiber(owner)
@@ -295,7 +461,8 @@ function wrapOutput(owner: Fiber, edits: Edit[]) {
     const instance = owner.stateNode as unknown as { render: Render }
     const own = Object.getOwnPropertyDescriptor(instance, "render")
     const { render } = instance
-    instance.render = () => applyEdits(render.call(instance), edits)
+    instance.render = () =>
+      applyEdits(render.call(instance), edits, propsOf(owner))
     return () => {
       if (own) Object.defineProperty(instance, "render", own)
       else delete (instance as Partial<typeof instance>).render
@@ -309,7 +476,7 @@ function wrapOutput(owner: Fiber, edits: Edit[]) {
     (props, ...rest) => {
       const own = { ...(props as Record<string, unknown>) }
       delete own[RENDER_MARK]
-      return applyEdits(render(own, ...rest), edits)
+      return applyEdits(render(own, ...rest), edits, props as object)
     }
   const wrapper =
     owner.tag === ForwardRef
@@ -322,6 +489,7 @@ function wrapOutput(owner: Fiber, edits: Edit[]) {
     value: getDisplayName(original),
   })
   originals.set(wrapper, original)
+  keepFamily(owner, original as object)
 
   // React copies the type from one side to the other on every render.
   const setType = (type: unknown) => {
@@ -333,17 +501,29 @@ function wrapOutput(owner: Fiber, edits: Edit[]) {
   return () => setType(original)
 }
 
-function applyEdits(output: unknown, edits: Edit[]) {
+function applyEdits(output: unknown, edits: Edit[], ownerProps: object) {
   return edits.reduce(
     (value, edit) =>
-      editChildren(value, edit.path, (child) => applyEdit(child, edit)),
+      editChildren(value, edit.path, (child) =>
+        applyEdit(child, edit, ownerProps)
+      ),
     output
   )
 }
 
-function applyEdit(child: unknown, { type, count, props }: Edit): unknown {
+function applyEdit(child: unknown, edit: Edit, ownerProps: object): unknown {
+  const { type, count, props } = edit
+  if (edit.shift !== null && edit.isFromServer && isElement(child)) {
+    // The server sent what the new code makes, which has the edit in it.
+    if (child.props !== edit.seen) {
+      edit.landedWith.add(ownerProps)
+      return child
+    }
+    edit.landedWith.delete(ownerProps)
+  }
   // The component may return something else by now.
   if (!isElement(child) || !isSameType(child.type, type)) return child
+  edit.seen = child.props
   if (count === 0) return null
   // It was one child, so React hasn't been told that it needs no key.
   if (child._store) child._store.validated = 1
@@ -351,9 +531,7 @@ function applyEdit(child: unknown, { type, count, props }: Edit): unknown {
   const shared: Record<string, unknown> = { ...child.props }
   delete shared.ref
   return Array.from({ length: count }, (_, i) =>
-    i === 0
-      ? child
-      : cloneWith(child, { ...shared, ...props }, `puppet-copy-${i}`)
+    i === 0 ? child : cloneWith(child, { ...shared, ...props }, `${COPY}${i}`)
   )
 }
 
@@ -439,17 +617,24 @@ type Lazy = {
   value?: unknown
 }
 
+/** What's inside of a lazy wrapper, or the wrapper while that's on its way. */
+function unwrapLazy(value: unknown): unknown {
+  const lazy = value as Lazy | null | undefined
+  if (lazy?.$$typeof !== Symbol.for("react.lazy")) return value
+  try {
+    return lazy._init?.(lazy._payload) ?? value
+  } catch {
+    return value
+  }
+}
+
 /** What the server sends arrives in wrappers. Rendered ones are ready to read. */
 function unwrap(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value
   const node = value as Lazy
-  let inner: unknown
-  if (node.$$typeof === Symbol.for("react.lazy") && node._init) {
-    try {
-      inner = node._init(node._payload)
-    } catch {
-      return value
-    }
+  let inner = unwrapLazy(value)
+  if (inner !== value) {
+    // It was lazy, and now it's here.
   } else if (typeof node.then === "function" && node.status === "fulfilled") {
     inner = node.value
   } else {

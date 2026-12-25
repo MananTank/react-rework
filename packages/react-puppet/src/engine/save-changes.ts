@@ -1,0 +1,195 @@
+import { ChangeSet, EditorState } from "@codemirror/state"
+import { getFiberById } from "bippy"
+import type {
+  ChangeRequest,
+  CodeSpot,
+  DiskFile,
+  Plan,
+} from "../server/protocol.ts"
+import { DiskError, planOnDisk, readFromDisk, saveToDisk } from "./disk.ts"
+import { lockedFiles, messageOf, rewriteFile } from "./file-session.ts"
+import { moveTrace, separatorOf, traceText } from "./file-text.ts"
+import {
+  type Change,
+  type ChangeOf,
+  readPath,
+  settleProp,
+} from "./overrides.ts"
+import { locateUsages, siteOf, type Usage, usageOf } from "./sites.ts"
+import { locationOf } from "./sources.ts"
+import { copyAround, settleStructure } from "./structure.ts"
+import { addSources, type Trace } from "./traces.ts"
+import type { Tree } from "./tree.ts"
+
+/** `place` is the code that a change went to, or that it couldn't go to. */
+export type Outcome = { problem: string | null; place: CodeSpot | null }
+
+type Task = {
+  change: ChangeOf<"prop" | "removed" | "instances">
+  usage: Usage
+}
+
+/** Writes changes into the code, and tells for each one how that went. */
+export async function saveChanges(changes: Change[], tree: Tree) {
+  const outcomes = new Map<Change, Outcome>()
+  const fail = (change: Change, problem: string) =>
+    outcomes.set(change, { problem, place: null })
+
+  const tasks: Task[] = []
+  for (const change of changes) {
+    if (change.kind === "state") fail(change, "State only lives on the page.")
+    else if (change.kind === "loading" || change.kind === "error") {
+      fail(change, "This is only forced on the page.")
+    } else {
+      const usage = usageFor(change)
+      if (usage) tasks.push({ change, usage })
+      else fail(change, "It isn't on the page anymore.")
+    }
+  }
+  try {
+    const traces = await traceFiles(tasks)
+    const repeats = changes.filter((change) => change.kind === "instances")
+    const requests = tasks.flatMap(({ change, usage }) => {
+      const problem = problemWith(change, usage, traces, tree)
+      const jsx = siteOf(usage, traces)
+      if (jsx && !problem) return toRequest(change, jsx, repeats)
+      fail(change, problem ?? "Its code can't be found.")
+      return []
+    })
+    if (requests.length === 0) return outcomes
+
+    const plan = await planOnDisk({ changes: requests, locked: lockedFiles() })
+    const failures = await writeFiles(plan)
+    for (const { change } of tasks) {
+      const result = plan.results[change.id]
+      if (!result || outcomes.has(change)) continue
+      if ("problem" in result) {
+        outcomes.set(change, result)
+        continue
+      }
+      const { places, shift } = result
+      const failure = places.map(({ file }) => failures.get(file)).find(Boolean)
+      if (failure) {
+        fail(change, failure)
+        continue
+      }
+      outcomes.set(change, { problem: null, place: places[0] ?? null })
+      if (change.kind === "prop") settleProp(change)
+      else settleStructure(change, shift)
+    }
+  } catch (error) {
+    if (!(error instanceof DiskError)) throw error
+    for (const { change } of tasks) {
+      if (!outcomes.has(change)) fail(change, messageOf(error))
+    }
+  }
+  return outcomes
+}
+
+function usageFor(change: Task["change"]): Usage | null {
+  if (change.kind !== "prop") {
+    const { usage, tag } = change.jsx
+    return { frame: usage, tag, around: [], owner: null }
+  }
+  const fiber = getFiberById(change.fiberId)
+  return fiber && usageOf(fiber)
+}
+
+/** Reads every file that these are in, and where their JSX is by now. */
+async function traceFiles(tasks: Task[]) {
+  const sources = await locateUsages(tasks.map(({ usage }) => usage))
+  addSources(sources)
+  const files = [...new Set(sources.map(({ file }) => file))]
+  const traces = new Map<string, Trace>()
+  await Promise.all(
+    files.map(async (file) => {
+      const found = await readFromDisk(file).catch(() => null)
+      if (found) traces.set(file, traceText(file, stateOf(found).doc))
+    })
+  )
+  return traces
+}
+
+const stateOf = ({ text }: DiskFile) =>
+  EditorState.create({ doc: text, extensions: separatorOf(text) })
+
+function problemWith(
+  change: Task["change"],
+  { frame }: Usage,
+  traces: Map<string, Trace>,
+  { bySource }: Tree
+) {
+  const source = locationOf(frame)
+  if (source && !source.isApp) return "A library makes this, not your code."
+  if (!source || change.kind === "prop") return null
+
+  // Taking it out of the code takes these away as well.
+  const { starts } = traces.get(source.file) ?? { starts: new Map() }
+  const others = [...starts]
+    .filter(([, start]) => start !== null && start === starts.get(source))
+    .flatMap(([same]) => bySource.get(same) ?? [])
+    .filter(
+      ({ id, fibers: [fiber] }) =>
+        id !== change.jsx.id && !copyAround(fiber)?.index
+    )
+  if (others.length === 0) return null
+  const count = others.length === 1 ? "one more" : `${others.length} more`
+  return `The same code also makes ${count}.`
+}
+
+function toRequest(
+  change: Task["change"],
+  jsx: ChangeRequest["jsx"],
+  repeats: ChangeOf<"instances">[]
+): ChangeRequest {
+  const { id, kind } = change
+  if (kind === "removed") return { id, jsx, kind }
+  if (kind === "instances") return { id, jsx, kind, to: change.to }
+  const { path, from, to } = change
+  return { id, jsx, kind, path, from, to, only: copiesWith(change, repeats) }
+}
+
+/** Which of the copies have a change, when it's inside of something repeated. */
+function copiesWith(
+  { fiberId, path, to }: ChangeOf<"prop">,
+  repeats: ChangeOf<"instances">[]
+) {
+  const fiber = getFiberById(fiberId)
+  const copy = fiber && copyAround(fiber)
+  const repeat = repeats.find((change) => change === copy?.change)
+  if (!copy || !repeat) return null
+  // The copies were made with what was already changed by then.
+  const isShared =
+    repeat.fiberId === fiberId && Object.is(readPath(repeat.shared, path), to)
+  const all = Array.from({ length: repeat.to }, (_, i) => i)
+  return { repeat: repeat.id, copies: isShared ? all : [copy.index] }
+}
+
+/** Returns why, for each file that couldn't be written. */
+async function writeFiles({ files }: Plan) {
+  const failures = new Map<string, string>()
+  const write = async (file: string) => {
+    const { version, edits } = files[file]
+    await rewriteFile(file, async (found) => {
+      if (found.version !== version) {
+        throw new DiskError("This file just changed. Save again.")
+      }
+      const state = stateOf(found)
+      const trace = traceText(file, state.doc)
+      const changes = ChangeSet.of(edits, state.doc.length)
+      const next = state.update({ changes }).state
+      const text = next.sliceDoc()
+      const saved = await saveToDisk({ file, text, version })
+      moveTrace(trace, changes, next.doc)
+      return { text, version: saved.version }
+    })
+  }
+  await Promise.all(
+    Object.keys(files).map((file) =>
+      write(file).catch((error: unknown) => {
+        failures.set(file, messageOf(error))
+      })
+    )
+  )
+  return failures
+}

@@ -20,7 +20,8 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
-    "bippy": "0.7.3"
+    "bippy": "0.7.3",
+    "yuku": "0.31.0"
   },
   "peerDependencies": {
     "next": ">=16",

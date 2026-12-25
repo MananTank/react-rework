@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { DiskError, hasDisk, readFromDisk, saveToDisk } from "./disk.ts"
 import type { FileEditor } from "./file-editor.ts"
+import type { DiskFile } from "../server/protocol.ts"
 import { readFile, type SourceLocation } from "./sources.ts"
 
 type Notice =
@@ -29,6 +30,38 @@ const editors = new Map<string, FileEditor>()
 const readText = async (file: string) =>
   editors.get(file)?.getText() ?? (await readFromDisk(file)).text
 
+type Rewrite = (found: DiskFile) => Promise<DiskFile | null>
+
+/** How to change each open file from outside of its editor. */
+const rewriters = new Map<string, (rewrite: Rewrite) => Promise<void>>()
+
+/** `rewrite` saves what it makes of the file on disk, or leaves it with null. */
+export async function rewriteFile(file: string, rewrite: Rewrite) {
+  const open = rewriters.get(file)
+  if (open) await open(rewrite)
+  else await rewrite(await readFromDisk(file))
+}
+
+const unsavedListeners = new Set<() => void>()
+
+const subscribeUnsaved = (listener: () => void) => {
+  unsavedListeners.add(listener)
+  return () => {
+    unsavedListeners.delete(listener)
+  }
+}
+
+/** Why each file with edits of its own can't be changed from outside. */
+export const lockedFiles = () =>
+  Object.fromEntries([...unsaved].map((file) => [file, saveFirst(file)]))
+
+const saveFirst = (file: string) =>
+  `Save your edits in ${file.split("/").at(-1)} first.`
+
+/** Whether any of the open files has edits to save. */
+export const useHasUnsaved = () =>
+  useSyncExternalStore(subscribeUnsaved, () => unsaved.size > 0)
+
 const warnBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault()
 
 function setUnsaved(file: string, isDirty: boolean) {
@@ -38,6 +71,7 @@ function setUnsaved(file: string, isDirty: boolean) {
   if (unsaved.size > 0) {
     window.addEventListener("beforeunload", warnBeforeLeaving)
   } else window.removeEventListener("beforeunload", warnBeforeLeaving)
+  for (const listener of unsavedListeners) listener()
 }
 
 /** The disk has the current text. Without it, the source map has to do. */
@@ -54,7 +88,7 @@ async function read(location: SourceLocation) {
   return text === null ? null : { text, version: "", readOnly }
 }
 
-const messageOf = (error: unknown) =>
+export const messageOf = (error: unknown) =>
   error instanceof DiskError ? error.message : "Something went wrong."
 
 /** One open file. It outlives its window, which is gone while minimized. */
@@ -78,7 +112,6 @@ export function createSession(
   let editor: FileEditor | null = null
   let version = ""
   let isClosed = false
-  let sources: SourceLocation[] = []
 
   // One at a time, so a save never crosses with a read of the same file.
   let queue: Promise<unknown> = Promise.resolve()
@@ -116,24 +149,37 @@ export function createSession(
           onOpen: (found) => onOpen({ ...found, isApp: true, frame: null }),
         })
         editors.set(file, editor)
-        editor.trace(sources)
         update({ status: "ready", readOnly: found.readOnly })
       } else await catchUp()
-      if (!isClosed) editor.goTo(location.line)
+      if (!isClosed) editor.goTo(location)
     })
 
   /** Takes over what another editor saved, unless that loses edits here. */
   async function catchUp() {
     if (!editor || state.readOnly !== null) return
     const found = await readFromDisk(file).catch(() => null)
-    if (!found || isClosed || found.version === version) return
+    if (found) adopt(found)
+  }
+
+  function adopt(found: DiskFile) {
+    if (isClosed || found.version === version) return
     if (state.isDirty) {
       update({ notice: { kind: "conflict" } })
       return
     }
     version = found.version
-    editor.setText(found.text)
+    editor?.setText(found.text)
   }
+
+  rewriters.set(file, (rewrite) =>
+    inTurn(async () => {
+      if (state.isDirty) {
+        throw new DiskError(saveFirst(file))
+      }
+      const next = await rewrite(await readFromDisk(file))
+      if (next) adopt(next)
+    })
+  )
 
   const save = (isOverwriting = false) =>
     inTurn(async () => {
@@ -195,17 +241,14 @@ export function createSession(
       return !state.isDirty
     },
     attach: (parent: HTMLElement) => editor?.attach(parent),
-    /** Takes the JSX in this file that the page has something from. */
-    trace(next: SourceLocation[]) {
-      sources = next
-      editor?.trace(next)
-    },
+    focus: () => editor?.focus(),
     sourcesAt: (x: number, y: number) => editor?.sourcesAt(x, y) ?? [],
     destroy() {
       isClosed = true
       window.removeEventListener("focus", onFocus)
       setUnsaved(file, false)
       editors.delete(file)
+      rewriters.delete(file)
       editor?.destroy()
     },
   }

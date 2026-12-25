@@ -40,10 +40,10 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Tree            | Every component and element on the page, server components included  |
 | Props and State | A control for each value, and the page follows right away            |
 | Force           | Holds a loading or error state open, or repeats a component          |
-| Changes         | Undoes one change, or all of them                                    |
+| Changes         | Undoes one change or all of them, or saves them into your code       |
 | View file       | Edits a component's file on the page, and saves it with Cmd+S        |
-| Highlight       | In a file's window, hovering code outlines and shows what it made    |
-| Cmd+click       | In a file's window, opens the file that defines the component        |
+| Highlight       | In a file's tab, hovering code outlines and shows what it made       |
+| Cmd+click       | In a file's tab, opens the file that defines the component           |
 | Open in editor  | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
 
 ### Saving files
@@ -61,7 +61,7 @@ pnpm playground # a case for everything the tool handles
 | Folder                             | What's in it                                                   |
 | ---------------------------------- | -------------------------------------------------------------- |
 | `packages/react-puppet/src/engine` | Reading and changing React's tree, source files and the editor |
-| `packages/react-puppet/src/ui`     | The button, the panel and the file windows                     |
+| `packages/react-puppet/src/ui`     | The button, the panel and the file tabs                        |
 | `packages/react-puppet/src/server` | The Next.js wrapper and the server that saves files            |
 | `apps/web`                         | The website                                                    |
 | `apps/playground`                  | The test app. Every case says what to try                      |

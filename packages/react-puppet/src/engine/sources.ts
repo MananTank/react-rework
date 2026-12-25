@@ -64,6 +64,10 @@ function creationFrame(stack: Error | null | undefined) {
   return frame
 }
 
+/** A server component made it, so it comes with the page's data. */
+export const isServerFrame = (frame: StackFrame | null) =>
+  SERVER_URL.test(frame?.fileName ?? "")
+
 /** Where the component's JSX was written. */
 export const usageFrame = (fiber: Fiber) => creationFrame(fiber._debugStack)
 
@@ -112,13 +116,12 @@ export const isUnresolved = (frame: StackFrame | null): frame is StackFrame =>
 export async function resolveFrames(frames: StackFrame[]) {
   const pending = new Map(frames.map((frame) => [frameKey(frame), frame]))
   const all = [...pending.values()]
-  const isServer = (frame: StackFrame) => SERVER_URL.test(frame.fileName ?? "")
   projectRoot ??= all.map(appFolder).find(Boolean) ?? null
   await Promise.all([
     resolveClientFrames(
-      all.filter((frame) => !isServer(frame) && !isHot(frame))
+      all.filter((frame) => !isServerFrame(frame) && !isHot(frame))
     ),
-    resolveServerFrames(all.filter(isServer)),
+    resolveServerFrames(all.filter(isServerFrame)),
     resolveHotFrames(all.filter(isHot)),
   ])
   for (const frame of frames.filter(isHot)) {
@@ -272,15 +275,13 @@ function toLocation(
 /** The original text of the file a component is defined in. */
 export async function readDefinitionSource(fiber: Fiber) {
   const frame = definitionFrame(fiber)
-  return frame && !SERVER_URL.test(frame.fileName ?? "")
-    ? readClientFile(frame)
-    : null
+  return frame && !isServerFrame(frame) ? readClientFile(frame) : null
 }
 
 /** The original text of a whole file, or null when its source map lacks it. */
 export async function readFile({ file, frame }: SourceLocation) {
   if (!frame) return null
-  return SERVER_URL.test(frame.fileName ?? "")
+  return isServerFrame(frame)
     ? readServerFile(file, frame)
     : readClientFile(frame)
 }

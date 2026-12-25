@@ -20,7 +20,8 @@ import {
   nearestDock,
   type Placement,
   type Point,
-  sizeOf,
+  SIZES,
+  type WindowId,
 } from "./placement.ts"
 
 /** Above the picker and its outline. */
@@ -41,9 +42,8 @@ export function FloatingWindow({
   id,
   label,
   icon,
-  text,
   isUnsaved,
-  level,
+  isInFront,
   isExpanded,
   placement,
   hasFocus,
@@ -53,15 +53,13 @@ export function FloatingWindow({
   onPress,
   children,
 }: {
-  id: string
+  id: WindowId
   label: string
   /** The button's icon, which the window fades into. */
   icon: ComponentProps<typeof Icon>["name"]
-  /** And its name, if it has one. */
-  text?: string
   isUnsaved?: boolean
-  /** Its place in the stack of windows, from the bottom. */
-  level: number
+  /** Above the other window. */
+  isInFront: boolean
   isExpanded: boolean
   placement: Placement
   hasFocus: boolean
@@ -142,9 +140,8 @@ export function FloatingWindow({
     const next = keepOnScreen(rect, event.clientX - at.x, event.clientY - at.y)
     const isLeft =
       next.x + rect.width / 2 < document.documentElement.clientWidth / 2
-    const width = buttonWidth(event.currentTarget)
-    const left = isLeft ? next.x : next.x + rect.width - width
-    flushSync(() => onMove(next, nearestDock(left, next.y, width)))
+    const left = isLeft ? next.x : next.x + rect.width - BUTTON_SIZE
+    flushSync(() => onMove(next, nearestDock(left, next.y)))
     event.currentTarget.style.translate = ""
   }
 
@@ -155,7 +152,10 @@ export function FloatingWindow({
       data-window={id}
       aria-label={label}
       tabIndex={-1}
-      style={{ ...windowStyle(id, placement), zIndex: BASE_LEVEL + level }}
+      style={{
+        ...windowStyle(id, placement),
+        zIndex: BASE_LEVEL + Number(isInFront),
+      }}
       // Taking focus would close whatever the page has open.
       onMouseDown={(event) => {
         if ((event.target as Element).closest("header")) event.preventDefault()
@@ -176,14 +176,14 @@ export function FloatingWindow({
         {children}
       </div>
       <span className="panel-badge">
-        <DockFace icon={icon} text={text} isUnsaved={isUnsaved} />
+        <DockFace icon={icon} isUnsaved={isUnsaved} />
       </span>
     </aside>
   )
 }
 
-function windowStyle(id: string, { dock, point }: Placement): CSSProperties {
-  const { width, height } = sizeOf(id)
+function windowStyle(id: WindowId, { dock, point }: Placement): CSSProperties {
+  const { width, height } = SIZES[id]
   const size = {
     "--panel-width": `min(${width}px, 100vw - ${CORNER * 2}px)`,
     height,
@@ -215,13 +215,6 @@ function keepOnScreen(rect: DOMRect, x: number, y: number): Point {
   }
 }
 
-/** The window holds the button's face, so its width is known up front. */
-const buttonWidth = (el: HTMLElement) =>
-  Math.max(
-    BUTTON_SIZE,
-    el.querySelector<HTMLElement>(".dock-face")?.offsetWidth ?? 0
-  )
-
 /** The surface changes size while its contents keep theirs behind the edge. */
 function animateMorph(el: HTMLElement, dock: Dock, isExpanded: boolean) {
   const play = (target: Element, closed: Keyframe[], opened: Keyframe) => {
@@ -240,8 +233,7 @@ function animateMorph(el: HTMLElement, dock: Dock, isExpanded: boolean) {
   }
 
   const { left, top, width, height } = el.getBoundingClientRect()
-  const closedWidth = buttonWidth(el)
-  const home = homeOf(dock, closedWidth)
+  const home = homeOf(dock)
   el.style.setProperty("--open-width", `${width}px`)
   el.style.setProperty("--open-height", `${height}px`)
   el.dataset.morphing = ""
@@ -260,7 +252,7 @@ function animateMorph(el: HTMLElement, dock: Dock, isExpanded: boolean) {
   return [
     play(
       el,
-      [frame(home.left, home.top, closedWidth, BUTTON_SIZE, BUTTON_SIZE / 2)],
+      [frame(home.left, home.top, BUTTON_SIZE, BUTTON_SIZE, BUTTON_SIZE / 2)],
       frame(left, top, width, height, 14)
     ),
     play(body, [{ opacity: 0 }, { opacity: 0, offset: 0.2 }], { opacity: 1 }),

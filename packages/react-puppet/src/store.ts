@@ -2,10 +2,18 @@ import type { FiberRoot } from "bippy"
 import { useSyncExternalStore } from "react"
 import { readEditor, saveEditor } from "./engine/editors.ts"
 import { type Change, getChanges, reapplyProps } from "./engine/overrides.ts"
+import type { Outcome } from "./engine/save-changes.ts"
 import { type Details, prepareDetails, readDetails } from "./engine/inspect.ts"
 import { createSession, type FileSession } from "./engine/file-session.ts"
-import { openInEditor, type SourceLocation } from "./engine/sources.ts"
 import {
+  isUnresolved,
+  locationOf,
+  openInEditor,
+  resolveFrames,
+  type SourceLocation,
+} from "./engine/sources.ts"
+import {
+  followRefresh,
   followStructure,
   remove,
   structureChanges,
@@ -21,27 +29,24 @@ import {
   type Tree,
   type TreeNode,
 } from "./engine/tree.ts"
+import { isTracing, setSources } from "./engine/traces.ts"
 import {
-  filePlacement,
+  CODE,
+  codePlacement,
   freeDock,
   type Placement,
   type Placements,
   savePlacement,
   TREE,
   treePlacement,
+  type WindowId,
 } from "./ui/placement.ts"
 import { reveal } from "./ui/reveal.ts"
 
 const TABS = ["Tree", "Props", "State", "Force", "Changes"] as const
 export type Tab = (typeof TABS)[number]
 
-export type OpenFile = {
-  location: SourceLocation
-  isOpen: boolean
-  /** Whether hovering its code outlines what that made on the page. */
-  isHighlighting: boolean
-  session: FileSession
-}
+export type OpenFile = { location: SourceLocation; session: FileSession }
 
 type State = {
   /** The tab last chosen, which may have nothing to show right now. */
@@ -57,16 +62,27 @@ type State = {
   /** False while the source is still being read for more props and state. */
   isSettled: boolean
   changes: Change[]
+  /** How the last save went, also for the changes that it's done with. */
+  outcomes: ReadonlyMap<Change, Outcome>
   /** A preset's key, or the link of a custom editor. */
   editor: string | null
   /** Shown in place of the tabs. `pending` opens once an editor is chosen. */
   settings: { pending: SourceLocation | null } | null
-  /** Each has its own window, which stays in here while it's minimized. */
+  /** The tabs of the code window, which keeps them while it's minimized. */
   files: OpenFile[]
-  /** The windows from bottom to top: the tree, and one per file. */
-  stack: string[]
+  /** The path of the file whose tab is showing. */
+  activeFile: string | null
+  isCodeOpen: boolean
+  /** Whether hovering code outlines what it made on the page. */
+  isHighlighting: boolean
+  /** The window above the other one. */
+  front: WindowId
   placements: Placements
 }
+
+const NONE: State["outcomes"] = new Map()
+
+const treeSpot = treePlacement()
 
 let state: State = {
   tab: "Tree",
@@ -79,11 +95,15 @@ let state: State = {
   details: null,
   isSettled: true,
   changes: [],
+  outcomes: NONE,
   editor: readEditor(),
   settings: null,
   files: [],
-  stack: [TREE],
-  placements: { [TREE]: treePlacement() },
+  activeFile: null,
+  isCodeOpen: false,
+  isHighlighting: true,
+  front: TREE,
+  placements: { tree: treeSpot, code: codePlacement(treeSpot) },
 }
 
 const listeners = new Set<() => void>()
@@ -118,11 +138,10 @@ let refreshedAt = 0
 
 /** Called after every commit of the page's own React roots. */
 export function onCommit(root: FiberRoot) {
+  followRefresh(root.current)
   followStructure()
   queueMicrotask(reapplyProps)
-  const isWatching =
-    state.isOpen || state.isPicking || state.files.some(({ isOpen }) => isOpen)
-  if (!isWatching) return
+  if (!state.isOpen && !state.isPicking && !state.isCodeOpen) return
   if (root !== state.tree?.root || timer) return
   // The first commit shows up right away, and only a burst has to wait.
   const wait = Math.max(0, refreshedAt + REFRESH_MS - Date.now())
@@ -154,7 +173,7 @@ async function loadWanted() {
         selected && locate(selected),
         selected && prepareDetails(selected),
         ...hovered().map(locate),
-        state.files.length > 0 && traceSources(tree),
+        isFollowing() && findSources(tree).then(setSources),
       ])
       // Something else was chosen in the meantime, so don't switch back.
       if (state.selected !== before) {
@@ -173,14 +192,26 @@ async function loadWanted() {
         isSettled: true,
         changes: allChanges(),
       })
-      const sources = [...tree.bySource.keys()]
-      for (const { location, session } of state.files) {
-        session.trace(sources.filter(({ file }) => file === location.file))
-      }
     }
   } finally {
     loading = null
   }
+}
+
+/** Whether edits to a file have to move the lines that React knows. */
+const isFollowing = () => state.files.length > 0 || isTracing()
+
+/** The JSX of everything on the page, and of what was taken off it. */
+async function findSources(tree: Tree) {
+  const usages = structureChanges().map(({ jsx }) => jsx.usage)
+  await Promise.all([
+    traceSources(tree),
+    resolveFrames(usages.filter(isUnresolved)),
+  ])
+  return [
+    ...tree.bySource.keys(),
+    ...usages.flatMap((usage) => locationOf(usage) ?? []),
+  ]
 }
 
 const FIRST_ROWS = 16
@@ -248,14 +279,20 @@ export function startPicking() {
 }
 
 /** Leaves out empty tabs, and falls back to the tree when yours is one. */
-export function visibleTabs({ tab, details, isSettled, changes }: State) {
+export function visibleTabs({
+  tab,
+  details,
+  isSettled,
+  changes,
+  outcomes,
+}: State) {
   const hasContent: Record<Tab, boolean> = {
     Tree: true,
     Props: !!details?.props.length,
     State: !!details?.states.length,
     Force:
       !!details?.loading.set || !!details?.error.set || !!details?.instances,
-    Changes: changes.length > 0,
+    Changes: changes.length > 0 || outcomes.size > 0,
   }
   const tabs = TABS.filter(
     // Its content may be a moment away, so don't jump to the tree and back.
@@ -264,7 +301,8 @@ export function visibleTabs({ tab, details, isSettled, changes }: State) {
   return { tabs, active: tabs.includes(tab) ? tab : "Tree" }
 }
 
-export const showTab = (tab: Tab) => update({ tab, hovered: [] })
+export const showTab = (tab: Tab) =>
+  update({ tab, hovered: [], outcomes: NONE })
 
 export const stopPicking = () => update({ isPicking: false, hovered: [] })
 
@@ -335,7 +373,7 @@ async function select(node: TreeNode) {
 
 /** Settles on the tree, or a choice with props could switch the tab mid-browse. */
 export function selectInTree(node: TreeNode) {
-  update({ tab: "Tree" })
+  update({ tab: "Tree", outcomes: NONE })
   return select(node)
 }
 
@@ -347,7 +385,13 @@ export function toggle(node: TreeNode, isExpanded: boolean) {
 }
 
 export const close = () =>
-  update({ isOpen: false, isPicking: false, hovered: [], settings: null })
+  update({
+    isOpen: false,
+    isPicking: false,
+    hovered: [],
+    settings: null,
+    outcomes: NONE,
+  })
 
 export const openSettings = (pending: SourceLocation | null = null) =>
   update({ settings: { pending }, hovered: [] })
@@ -373,98 +417,95 @@ export const isPicking = () => state.isPicking
 
 export const undoEverything = () => {
   for (const change of [...getChanges(), ...structureChanges()]) change.undo()
-  update({ changes: allChanges() })
+  update({ changes: allChanges(), outcomes: NONE })
 }
 
-/** A file that's already open jumps to the new line in its own window. */
+let saving: Promise<void> | null = null
+
+/** Writes the changes into the code. Those it can't write stay, with a reason. */
+export const saveChanges = () =>
+  (saving ??= save().finally(() => (saving = null)))
+
+async function save() {
+  const { tree } = state
+  if (!tree) return
+  const [engine, sources] = await Promise.all([
+    import("./engine/save-changes.ts"),
+    findSources(tree),
+  ])
+  setSources(sources)
+  const outcomes = await engine.saveChanges(allChanges(), tree)
+  update({ changes: allChanges(), outcomes })
+}
+
+/** Each file has one tab, which jumps to the new line if it's already open. */
 export function viewFile(location: SourceLocation) {
+  const { files, placements } = state
   const { file } = location
-  const { files, stack, placements } = state
   const known = files.find((open) => open.location.file === file)
-  if (known) {
-    void known.session.show(location)
-    update({
-      files: files.map((open) =>
-        open === known ? { ...known, location, isOpen: true } : open
-      ),
-      stack: toTop(file),
-    })
-    return
-  }
-  const below = stack.findLast((id) => id !== TREE)
+  if (known) void known.session.show(location)
   update({
-    files: [
-      ...files,
-      {
-        location,
-        isOpen: true,
-        isHighlighting: true,
-        session: createSession(location, viewFile),
-      },
-    ],
-    stack: toTop(file),
-    placements: {
-      ...placements,
-      [file]: filePlacement(
-        file,
-        placements,
-        below ? placements[below] : undefined
-      ),
-    },
+    files: known
+      ? files.map((open) => (open === known ? { ...known, location } : open))
+      : [...files, { location, session: createSession(location, viewFile) }],
+    // Until the first file opens, the tree's button could be moved anywhere.
+    placements:
+      files.length > 0
+        ? placements
+        : { ...placements, code: codePlacement(placements.tree) },
   })
-  // Its lines have to be known before the first edit moves them.
+  showFile(file)
+  restoreFiles()
+}
+
+/** The pointer may never leave code that's gone, so nothing stays outlined. */
+export const showFile = (file: string) =>
+  update({ activeFile: file, hovered: [] })
+
+export const minimizeFiles = () => update({ isCodeOpen: false, hovered: [] })
+
+export function restoreFiles() {
+  update({ isCodeOpen: true, front: CODE })
+  // A file's lines have to be known before the first edit moves them, and
+  // nothing kept up with the page while every window was closed.
   void preload()
 }
 
-const updateFile = (file: string, next: Partial<OpenFile>) =>
-  update({
-    files: state.files.map((open) =>
-      open.location.file === file ? { ...open, ...next } : open
-    ),
-    // The pointer may never leave code that's gone.
-    hovered: [],
-  })
+export const setHighlighting = (isHighlighting: boolean) =>
+  update({ isHighlighting, hovered: [] })
 
-export const minimizeFile = (file: string) =>
-  updateFile(file, { isOpen: false })
-
-export function restoreFile(file: string) {
-  updateFile(file, { isOpen: true })
-  bringToFront(file)
-  // Nothing kept up with the page while every window was closed.
-  void preload()
-}
-
-export const setHighlighting = (file: string, isHighlighting: boolean) =>
-  updateFile(file, { isHighlighting })
-
+/** Moves on to a neighbor. The window goes with its last file. */
 export function closeFile(file: string) {
-  const closed = state.files.find((open) => open.location.file === file)
-  closed?.session.destroy()
-  const placements = { ...state.placements }
-  delete placements[file]
+  const at = state.files.findIndex((open) => open.location.file === file)
+  if (at === -1) return
+  state.files[at].session.destroy()
+  const files = state.files.filter((_, i) => i !== at)
+  const next = files[at] ?? files.at(-1)
+  const isLast = files.length === 0
   update({
-    files: state.files.filter(({ location }) => location.file !== file),
-    stack: state.stack.filter((id) => id !== file),
-    placements,
+    files,
+    activeFile:
+      state.activeFile === file
+        ? (next?.location.file ?? null)
+        : state.activeFile,
+    isCodeOpen: state.isCodeOpen && !isLast,
+    isHighlighting: state.isHighlighting || isLast,
     hovered: [],
   })
 }
 
-const toTop = (id: string) => [
-  ...state.stack.filter((other) => other !== id),
-  id,
-]
-
-export function bringToFront(id: string) {
-  if (state.stack.at(-1) !== id) update({ stack: toTop(id) })
+export function bringToFront(id: WindowId) {
+  if (state.front !== id) update({ front: id })
 }
 
-/** Returns where the button ends up, clear of the other ones. */
-export function moveWindow(id: string, { dock, point }: Placement) {
-  const placement = { dock: freeDock(id, dock, state.placements), point }
+/** Returns where the button ends up, clear of the other one. */
+export function moveWindow(id: WindowId, { dock, point }: Placement) {
+  const { files, placements } = state
+  const isAlone = id === TREE && files.length === 0
+  const other = placements[id === TREE ? CODE : TREE].dock
+  const placement = { dock: isAlone ? dock : freeDock(dock, other), point }
   savePlacement(id, placement)
-  update({ placements: { ...state.placements, [id]: placement } })
+  update({ placements: { ...placements, [id]: placement } })
   return placement.dock
 }
 
@@ -509,12 +550,12 @@ export function describe(node: TreeNode, changes: Change[]): string {
   return lines.join("\n")
 }
 
-function describeChange({ id, component, label, from, to }: Change) {
-  if (id.startsWith("loading")) return "Suspense fallback is showing"
-  if (id.startsWith("error")) return `${component} is showing its error UI`
-  if (id.startsWith("remove")) return `${component} is removed`
-  if (id.startsWith("count")) return `${component} is shown ${to} times`
-  const kind = id.startsWith("state") ? "state" : "prop"
+function describeChange(change: Change) {
+  const { kind, component, label } = change
+  if (kind === "loading") return "Suspense fallback is showing"
+  if (kind === "error") return `${component} is showing its error UI`
+  if (kind === "removed") return `${component} is removed`
+  if (kind === "instances") return `${component} is shown ${change.to} times`
   const text = (value: unknown) => JSON.stringify(value) ?? "not set"
-  return `${component} ${kind} ${label}: ${text(from)} → ${text(to)}`
+  return `${component} ${kind} ${label}: ${text(change.from)} → ${text(change.to)}`
 }

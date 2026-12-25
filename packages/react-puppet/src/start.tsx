@@ -3,12 +3,12 @@ import { createRoot } from "react-dom/client"
 import {
   goBack,
   isPicking,
-  minimizeFile,
+  minimizeFiles,
   onCommit,
   stopPicking,
 } from "./store.ts"
 import { Picker } from "./ui/picker.tsx"
-import { TREE } from "./ui/placement.ts"
+import { CODE } from "./ui/placement.ts"
 import { Shell } from "./ui/shell.tsx"
 import { styles } from "./ui/styles.ts"
 
@@ -44,7 +44,7 @@ export function start() {
         const id =
           target instanceof Element &&
           target.closest<HTMLElement>("[data-window]")?.dataset.window
-        if (id && id !== TREE) minimizeFile(id)
+        if (id === CODE) minimizeFiles()
         else goBack()
       } else return
       event.preventDefault()

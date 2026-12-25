@@ -8,10 +8,12 @@ import path from "node:path"
 import { findImport } from "./find-import.ts"
 import { FileError, readProjectFile, saveProjectFile } from "./project-files.ts"
 import {
+  CHANGES_PATH,
   type DiskFile,
   FILE_PATH,
   type FoundImport,
   isLoopbackHost,
+  type PlanRequest,
   type SaveRequest,
   TOKEN_HEADER,
 } from "./protocol.ts"
@@ -49,7 +51,10 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
     }
     response.setHeader("access-control-allow-origin", origin)
     response.setHeader("vary", "origin")
-    if (url.pathname !== FILE_PATH) throw new FileError(404, "Not found.")
+    const isPlan = url.pathname === CHANGES_PATH
+    if (!isPlan && url.pathname !== FILE_PATH) {
+      throw new FileError(404, "Not found.")
+    }
 
     if (request.method === "OPTIONS") {
       response.setHeader("access-control-allow-methods", "GET, POST")
@@ -66,7 +71,17 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
       throw new FileError(403, "Reload the page to edit files again.")
     }
 
-    if (request.method === "GET") {
+    if (isPlan && request.method === "POST") {
+      // Yuku only loads once there's something to save.
+      const { planChanges } = await import("./changes/plan.ts")
+      const plan = planChanges(parsePlan(await readBody(request)), {
+        read: (file) => readProjectFile(root, file),
+        find: (importer, specifier) => findImport(root, importer, specifier),
+      })
+      send(response, 200, plan)
+    } else if (isPlan) {
+      throw new FileError(405, "Not allowed.")
+    } else if (request.method === "GET") {
       const file = url.searchParams.get("file") ?? ""
       const name = url.searchParams.get("import")
       const found: DiskFile | FoundImport = name
@@ -122,14 +137,25 @@ async function readBody(request: IncomingMessage) {
   return Buffer.concat(chunks).toString("utf8")
 }
 
-function parseSave(body: string): SaveRequest {
-  let value: Partial<SaveRequest> | null = null
+/** Anything that isn't JSON is reported like any other wrong shape. */
+function parse<T>(body: string): Partial<T> {
   try {
-    value = JSON.parse(body) as Partial<SaveRequest> | null
+    return (JSON.parse(body) as Partial<T> | null) ?? {}
   } catch {
-    // Reported below, like any other shape that isn't a save.
+    return {}
   }
-  const { file, text, version } = value ?? {}
+}
+
+function parsePlan(body: string): PlanRequest {
+  const { changes, locked } = parse<PlanRequest>(body)
+  if (!Array.isArray(changes) || typeof locked !== "object") {
+    throw new FileError(400, "Not a valid list of changes.")
+  }
+  return { changes, locked }
+}
+
+function parseSave(body: string): SaveRequest {
+  const { file, text, version } = parse<SaveRequest>(body)
   if (
     typeof file !== "string" ||
     typeof text !== "string" ||

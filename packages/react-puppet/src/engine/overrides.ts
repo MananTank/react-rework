@@ -7,28 +7,47 @@ import {
   getRenderer,
 } from "bippy"
 import { cloneElement, isValidElement, type ReactNode } from "react"
+import type { Path } from "../server/protocol.ts"
+import type { Jsx } from "./tree.ts"
 
-export type Path = (string | number)[]
+export type { Path }
 
 export type Change = {
   id: string
   /** What changed, e.g. "variant" or "Loading". */
   label: string
   component: string
-  from?: unknown
-  to?: unknown
   undo: () => void
-}
+} & (
+  | {
+      kind: "prop"
+      fiberId: number
+      path: Path
+      from: unknown
+      to: unknown
+    }
+  | { kind: "state"; from: unknown; to: unknown }
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "removed"; jsx: Jsx }
+  | {
+      kind: "instances"
+      jsx: Jsx
+      from: 1
+      to: number
+      fiberId: number
+      /** What the copies got from props already changed by hand. */
+      shared: Record<string, unknown>
+    }
+)
 
-type PropChange = Change & {
-  fiberId: number
-  path: Path
-  /** Commits in a row that dropped the value. */
-  misses: number
-}
+export type ChangeOf<Kind extends Change["kind"]> = Change & { kind: Kind }
+
+/** `misses` counts the commits in a row that dropped the value. */
+type PropChange = ChangeOf<"prop"> & { misses: number }
 
 const props = new Map<string, PropChange>()
-const states = new Map<string, Change>()
+const states = new Map<string, ChangeOf<"state">>()
 const suspended = new Map<number, Change>()
 const errored = new Map<number, Change>()
 /** Boundaries React still has to reset on their next render. */
@@ -43,7 +62,7 @@ export const getChanges = (): Change[] => [
   ...states.values(),
 ]
 
-const readPath = (value: unknown, path: Path): unknown =>
+export const readPath = (value: unknown, path: Path): unknown =>
   path.reduce<unknown>(
     (at, key) => (at as Record<string | number, unknown> | undefined)?.[key],
     value
@@ -79,6 +98,7 @@ export function setProp(fiberId: number, path: Path, value: unknown) {
     props.delete(id)
   } else {
     const change: PropChange = {
+      kind: "prop",
       id,
       fiberId,
       path,
@@ -135,6 +155,9 @@ export function writeProp(fiber: Fiber, path: Path, value: unknown) {
   renderer?.scheduleUpdate?.(fiber)
 }
 
+/** The page's own code passes the value now, or is about to. */
+export const settleProp = ({ id }: ChangeOf<"prop">) => props.delete(id)
+
 /** What a component's props were changed to, by top-level name. */
 export function editedProps(fiberId: number) {
   const latest = getFiberById(fiberId)?.memoizedProps ?? {}
@@ -144,6 +167,17 @@ export function editedProps(fiberId: number) {
     if (change.fiberId === fiberId) edited[key] = latest[key]
   }
   return edited
+}
+
+/** A component's props without what was changed by hand. */
+export function originalProps(fiber: Fiber) {
+  const fiberId = getFiberId(fiber)
+  let original: unknown = fiber.memoizedProps
+  for (const change of props.values()) {
+    if (change.fiberId !== fiberId) continue
+    original = writePath(original, change.path, change.from)
+  }
+  return original as Record<string, unknown>
 }
 
 /** A parent render passes the original props again, so put the changes back. */
@@ -222,6 +256,7 @@ export function setHookState(
     states.delete(id)
   } else {
     states.set(id, {
+      kind: "state",
       id,
       label,
       component: nameOf(fiber),
@@ -289,6 +324,7 @@ export function setLoading(boundary: Fiber, isOn: boolean) {
   const id = getFiberId(boundary)
   if (isOn) {
     suspended.set(id, {
+      kind: "loading",
       id: `loading-${id}`,
       label: "Loading",
       component: "Suspense",
@@ -306,6 +342,7 @@ export function setErrored(boundary: Fiber, isOn: boolean) {
   const id = getFiberId(boundary)
   if (isOn) {
     errored.set(id, {
+      kind: "error",
       id: `error-${id}`,
       label: "Error",
       component: nameOf(boundary),

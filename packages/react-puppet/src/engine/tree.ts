@@ -22,6 +22,14 @@ import {
   usageFrame,
 } from "./sources.ts"
 
+/** The code to change for a node, and the node that code makes. */
+export type Jsx = {
+  id: string
+  usage: StackFrame | null
+  /** The name of a plain element. */
+  tag: string | null
+}
+
 export type TreeNode = {
   id: string
   name: string
@@ -34,7 +42,9 @@ export type TreeNode = {
   children: TreeNode[]
   /** One fiber, or every top-level fiber a server component returned. */
   fibers: Fiber[]
-  /** The spot in the bundle with the JSX that made it. */
+  /** The component whose code has the JSX that made it. */
+  owner: Fiber | ServerComponentInfo | null
+  /** The spot in the bundle with that JSX. */
   usage: StackFrame | null
   /**
    * Where it's used, or where it's defined when a framework renders it.
@@ -179,6 +189,7 @@ function buildTree(root: FiberRoot): Tree {
           kind: "server",
           itemKey: null,
           fibers: [fiber],
+          owner: info.owner ?? null,
           usage,
           location: locationOf(frame),
         })
@@ -198,6 +209,7 @@ function buildTree(root: FiberRoot): Tree {
             kind: isSuspense(fiber) ? "suspense" : "client",
             itemKey: fiber.key,
             fibers: [inner],
+            owner: fiber._debugOwner ?? null,
             usage,
             location: locationOf(definition ?? usage),
           })
@@ -222,6 +234,7 @@ function buildTree(root: FiberRoot): Tree {
             itemKey: fiber.key,
             text: typeof children === "string" ? children : undefined,
             fibers: [fiber],
+            owner: fiber._debugOwner ?? null,
             usage,
             location: null,
           })
@@ -255,6 +268,7 @@ export async function locate(node: TreeNode) {
 
 /** Looks up every node's JSX at once, to get from a file to its nodes. */
 export async function traceSources({ byId, bySource }: Tree) {
+  if (bySource.size > 0) return
   const nodes = [...byId.values()]
   const unresolved = nodes.map(({ usage }) => usage).filter(isUnresolved)
   if (unresolved.length > 0) await resolveFrames(unresolved)
@@ -265,6 +279,35 @@ export async function traceSources({ byId, bySource }: Tree) {
     if (made) made.push(node)
     else bySource.set(source, [node])
   }
+}
+
+/**
+ * What to change for a node in the code. A component that is nothing but this
+ * node goes instead of it, since other pages may use that component as well.
+ */
+export function jsxOf(node: TreeNode): Jsx {
+  const owner = pathTo(node).find((at) => at !== node && isOwner(at, node))
+  if (owner && isAppFrame(owner.usage) && isSameOnPage(owner, node)) {
+    return jsxOf(owner)
+  }
+  const { id, usage, kind, name } = node
+  return { id, usage, tag: kind === "element" ? name : null }
+}
+
+function isOwner({ id }: TreeNode, { owner }: TreeNode) {
+  if (!owner) return false
+  return "tag" in owner
+    ? id === `client-${getFiberId(owner as Fiber)}`
+    : id === serverIds.get(owner as ServerInfo)
+}
+
+function isSameOnPage(a: TreeNode, b: TreeNode) {
+  const [hosts, others] = [hostNodes(a), hostNodes(b)]
+  return (
+    hosts.length > 0 &&
+    hosts.length === others.length &&
+    hosts.every((host, i) => host === others[i])
+  )
 }
 
 export function rootOf(element: Element): FiberRoot | null {

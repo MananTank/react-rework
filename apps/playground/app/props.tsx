@@ -5,7 +5,7 @@ import { Button } from "@workspace/ui/components/button"
 
 type Shape = "square" | "rounded" | "pill"
 
-const SIZES = { small: 64, medium: 88, large: 112 }
+const SIZES = { small: 64, medium: 190, large: 112 }
 
 function Specimen({
   label,
@@ -49,7 +49,7 @@ function Specimen({
         style={{
           width: SIZES[size],
           height: SIZES[size],
-          borderRadius: { square: 0, rounded: 16, pill: 999 }[shape],
+          borderRadius: { square: 0, rounded: 33, pill: 999 }[shape],
           border: `${borderWidth ?? 0}px solid currentColor`,
           background: color,
           opacity,
@@ -77,8 +77,8 @@ export function PropTypesCase() {
       label="Specimen"
       description={`Selected ${selections} times`}
       isActive
-      color="#3b82f6"
-      opacity={0.8}
+      color="#f41fa6"
+      opacity={0.79}
       rotation={-6}
       shadow={{ y: 4, blur: 12 }}
       tags={["first", "second"]}

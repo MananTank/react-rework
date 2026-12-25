@@ -1,8 +1,11 @@
 import {
+  CHANGES_PATH,
   type DiskFile,
   FILE_PATH,
   type FoundImport,
   isLoopbackHost,
+  type Plan,
+  type PlanRequest,
   type SaveRequest,
   TOKEN_HEADER,
 } from "../server/protocol.ts"
@@ -27,7 +30,7 @@ function readAddress() {
   }
   const [, port, token, root] = address?.match(/^(\d+):([\w-]+):(.+)$/) ?? []
   return port && isLoopbackHost(location.hostname)
-    ? { url: `http://127.0.0.1:${port}${FILE_PATH}`, token, root }
+    ? { url: `http://127.0.0.1:${port}`, token, root }
     : null
 }
 
@@ -39,9 +42,9 @@ export const hasDisk = server !== null
 /** What the paths of files are relative to, as a full path. */
 export const diskRoot = server?.root ?? null
 
-async function ask<T>(query: string, init?: RequestInit): Promise<T> {
+async function ask<T>(path: string, init?: RequestInit): Promise<T> {
   if (!server) throw new DiskError("There's no file server.")
-  const response = await fetch(server.url + query, {
+  const response = await fetch(server.url + path, {
     ...init,
     headers: {
       ...(init?.body ? { "content-type": "application/json" } : {}),
@@ -61,16 +64,22 @@ async function ask<T>(query: string, init?: RequestInit): Promise<T> {
 }
 
 export const readFromDisk = (file: string) =>
-  ask<DiskFile>(`?${new URLSearchParams({ file })}`)
+  ask<DiskFile>(`${FILE_PATH}?${new URLSearchParams({ file })}`)
 
 /** The project's own file behind an import, or null when it's a library's. */
 export const findOnDisk = (from: string, name: string) =>
-  ask<FoundImport>(`?${new URLSearchParams({ file: from, import: name })}`)
+  ask<FoundImport>(
+    `${FILE_PATH}?${new URLSearchParams({ file: from, import: name })}`
+  )
     .then(({ file }) => file ?? null)
     .catch(() => null)
 
 export const saveToDisk = (save: SaveRequest) =>
-  ask<Pick<DiskFile, "version">>("", {
+  ask<Pick<DiskFile, "version">>(FILE_PATH, {
     method: "POST",
     body: JSON.stringify(save),
   })
+
+/** Asks where changes have to go in the code. Doesn't write any. */
+export const planOnDisk = (request: PlanRequest) =>
+  ask<Plan>(CHANGES_PATH, { method: "POST", body: JSON.stringify(request) })
