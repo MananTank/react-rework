@@ -1,0 +1,25 @@
+{
+  "name": "react-puppet-monorepo",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "build": "turbo build",
+    "dev": "turbo dev --filter=web",
+    "playground": "turbo dev --filter=playground",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "typecheck": "turbo typecheck",
+    "format:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "@workspace/typescript-config": "workspace:*",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "turbo": "^2.11.14",
+    "typescript": "^5"
+  },
+  "packageManager": "pnpm@10.19.0",
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}

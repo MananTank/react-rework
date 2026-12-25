@@ -1,0 +1,286 @@
+import {
+  type Fiber,
+  type FiberRoot,
+  getDisplayName,
+  getFiber,
+  getFiberId,
+  getReactWorkTagsForFiber,
+  isCompositeFiber,
+  isHostFiber,
+  type ServerComponentInfo,
+} from "bippy"
+import type { StackFrame } from "bippy/source"
+import {
+  definitionFrame,
+  isAppFrame,
+  isUnresolved,
+  locationOf,
+  resolveFrames,
+  type SourceLocation,
+  serverDefinitionFrame,
+  serverUsageFrame,
+  usageFrame,
+} from "./sources.ts"
+
+export type TreeNode = {
+  id: string
+  name: string
+  kind: "client" | "server" | "suspense" | "element"
+  /** The React key, when the component is one of a list. */
+  itemKey: string | null
+  /** What an element says, when it holds nothing but text. */
+  text?: string
+  parent: TreeNode | null
+  children: TreeNode[]
+  /** One fiber, or every top-level fiber a server component returned. */
+  fibers: Fiber[]
+  /**
+   * Where it's used, or where it's defined when a framework renders it.
+   * Elements start without one, see `locate`.
+   */
+  location: SourceLocation | null
+}
+
+export type Tree = {
+  root: FiberRoot
+  nodes: TreeNode[]
+  byId: Map<string, TreeNode>
+  /** The closest component around each fiber, host elements included. */
+  closest: WeakMap<Fiber, TreeNode>
+}
+
+type ServerInfo = ServerComponentInfo & { name: string }
+
+const NEXT_SERVER_INTERNAL =
+  /^(?:__next|Next\.|Segment(?:View|Boundary)|(?:Viewport|Metadata)Wrapper$)/
+
+/** Elements that never show up on the page. */
+const INVISIBLE = /^(?:head|link|meta|noscript|script|style|template|title)$/
+
+const serverIds = new WeakMap<ServerInfo, string>()
+let nextServerId = 0
+
+function serverId(info: ServerInfo) {
+  let id = serverIds.get(info)
+  if (!id) {
+    id = `server-${nextServerId++}`
+    serverIds.set(info, id)
+  }
+  return id
+}
+
+/** The server components that rendered this fiber, outermost first. */
+function serverInfos(fiber: Fiber): ServerInfo[] {
+  const infos = (fiber._debugInfo ?? []) as ServerComponentInfo[]
+  return infos.filter(
+    (info): info is ServerInfo =>
+      typeof info.name === "string" &&
+      info.env !== undefined &&
+      !NEXT_SERVER_INTERNAL.test(info.name)
+  )
+}
+
+const isSuspense = (fiber: Fiber) =>
+  fiber.tag === getReactWorkTagsForFiber(fiber).SuspenseComponent
+
+/** memo() adds a fiber of its own around the component that does the work. */
+const unwrapMemo = (fiber: Fiber) =>
+  fiber.tag === getReactWorkTagsForFiber(fiber).MemoComponent && fiber.child
+    ? fiber.child
+    : fiber
+
+const isCandidate = (fiber: Fiber) =>
+  isSuspense(fiber) ||
+  (isCompositeFiber(fiber) && getDisplayName(fiber.type) !== null)
+
+/** Library code wrote it, such as the <button> inside a motion.button. */
+function isLibraryElement(fiber: Fiber) {
+  const owner = fiber._debugOwner
+  if (!owner || !("tag" in owner)) return false
+  const frame = definitionFrame(owner as Fiber)
+  return frame !== null && !isAppFrame(frame)
+}
+
+export async function loadTree(root: FiberRoot): Promise<Tree> {
+  const unresolved: StackFrame[] = []
+  walk(root.current, (fiber) => {
+    if (isCandidate(fiber)) {
+      unresolved.push(
+        ...[usageFrame(fiber), definitionFrame(fiber)].filter(isUnresolved)
+      )
+    }
+    for (const info of serverInfos(fiber)) {
+      unresolved.push(
+        ...[serverUsageFrame(info), serverDefinitionFrame(info, fiber)].filter(
+          isUnresolved
+        )
+      )
+    }
+  })
+  if (unresolved.length > 0) await resolveFrames(unresolved)
+  return buildTree(root)
+}
+
+function walk(from: Fiber, visit: (fiber: Fiber) => void) {
+  const stack: Fiber[] = [from]
+  for (let fiber = stack.pop(); fiber; fiber = stack.pop()) {
+    visit(fiber)
+    if (fiber.sibling) stack.push(fiber.sibling)
+    if (fiber.child) stack.push(fiber.child)
+  }
+}
+
+function buildTree(root: FiberRoot): Tree {
+  const tree: Tree = {
+    root,
+    nodes: [],
+    byId: new Map(),
+    closest: new WeakMap(),
+  }
+
+  const add = (
+    parent: TreeNode | null,
+    node: Omit<TreeNode, "parent" | "children">
+  ) => {
+    const added: TreeNode = { ...node, parent, children: [] }
+    ;(parent?.children ?? tree.nodes).push(added)
+    tree.byId.set(added.id, added)
+    return added
+  }
+
+  const visit = (first: Fiber | null, parent: TreeNode | null) => {
+    for (let fiber = first; fiber; fiber = fiber.sibling) {
+      let owner = parent
+
+      for (const info of serverInfos(fiber)) {
+        const id = serverId(info)
+        const siblings: TreeNode[] = owner?.children ?? tree.nodes
+        const last = siblings.at(-1)
+        if (last?.id === id) {
+          last.fibers.push(fiber)
+          owner = last
+          continue
+        }
+        const usage = serverUsageFrame(info)
+        const definition = isAppFrame(usage)
+          ? null
+          : serverDefinitionFrame(info, fiber)
+        // Next's own server components resolve to files in node_modules.
+        const frame = definition ?? usage
+        if (frame && !isAppFrame(frame)) continue
+        owner = add(owner, {
+          id,
+          name: info.name,
+          kind: "server",
+          itemKey: null,
+          fibers: [fiber],
+          location: locationOf(frame),
+        })
+      }
+
+      const inner = unwrapMemo(fiber)
+      const usage = usageFrame(fiber)
+      if (isCandidate(fiber)) {
+        // A framework renders your pages, so they only show up by definition.
+        const definition = isAppFrame(usage) ? null : definitionFrame(inner)
+        if (isAppFrame(usage) || isAppFrame(definition)) {
+          owner = add(owner, {
+            id: `client-${getFiberId(inner)}`,
+            name: isSuspense(fiber)
+              ? "Suspense"
+              : (getDisplayName(fiber.type) ?? "Anonymous"),
+            kind: isSuspense(fiber) ? "suspense" : "client",
+            itemKey: fiber.key,
+            fibers: [inner],
+            location: locationOf(definition ?? usage),
+          })
+        }
+      }
+
+      if (isHostFiber(fiber) && typeof fiber.type === "string") {
+        if (INVISIBLE.test(fiber.type)) continue
+        // The library's component already stands for the element it renders.
+        const isRepeat =
+          owner?.kind === "client" &&
+          isLibraryElement(fiber) &&
+          hostNodes(owner).length === 1
+        // Nothing of yours is above it, so a framework component wrote it.
+        const isFramework = !owner && fiber._debugOwner
+        if (!isRepeat && !isFramework) {
+          const { children } = fiber.memoizedProps ?? {}
+          owner = add(owner, {
+            id: `element-${getFiberId(fiber)}`,
+            name: fiber.type,
+            kind: "element",
+            itemKey: fiber.key,
+            text: typeof children === "string" ? children : undefined,
+            fibers: [fiber],
+            location: null,
+          })
+        }
+      }
+
+      if (owner) {
+        for (const seen of [fiber, inner]) {
+          tree.closest.set(seen, owner)
+          if (seen.alternate) tree.closest.set(seen.alternate, owner)
+        }
+      }
+      visit(inner.child, owner)
+    }
+  }
+
+  visit(root.current.child, null)
+  return tree
+}
+
+/** A page has thousands of elements, so each is only looked up when needed. */
+export async function locate(node: TreeNode) {
+  if (node.kind !== "element" || node.location) return
+  const frame = usageFrame(node.fibers[0])
+  if (isUnresolved(frame)) await resolveFrames([frame])
+  node.location = isAppFrame(frame) ? locationOf(frame) : null
+  if (node.location || !node.parent) return
+  await locate(node.parent)
+  node.location = node.parent.location
+}
+
+export function rootOf(element: Element): FiberRoot | null {
+  let fiber = getFiber(element)
+  while (fiber?.return) fiber = fiber.return
+  const root = fiber?.stateNode as FiberRoot | null | undefined
+  return root?.current ? root : null
+}
+
+export function nodeAt(tree: Tree, element: Element): TreeNode | null {
+  for (let el: Element | null = element; el; el = el.parentElement) {
+    let fiber = getFiber(el)
+    for (; fiber; fiber = fiber.return) {
+      const node = tree.closest.get(fiber)
+      if (node) return node
+    }
+  }
+  return null
+}
+
+/** The outermost DOM nodes a component rendered. */
+export function hostNodes(node: TreeNode): (Element | Text)[] {
+  const found: (Element | Text)[] = []
+  const visit = (fiber: Fiber) => {
+    if (isHostFiber(fiber)) {
+      // React empties the fibers it unmounts before the tree is read again.
+      const host = fiber.stateNode as Element | Text | null
+      if (host) found.push(host)
+      return
+    }
+    for (let child = fiber.child; child; child = child.sibling) visit(child)
+  }
+  node.fibers.forEach(visit)
+  return found
+}
+
+export function pathTo(node: TreeNode): TreeNode[] {
+  const path: TreeNode[] = []
+  for (let at: TreeNode | null = node; at; at = at.parent) path.unshift(at)
+  return path
+}

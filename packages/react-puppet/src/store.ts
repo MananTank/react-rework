@@ -1,0 +1,464 @@
+import type { FiberRoot } from "bippy"
+import { useSyncExternalStore } from "react"
+import { readEditor, saveEditor } from "./engine/editors.ts"
+import { type Change, getChanges, reapplyProps } from "./engine/overrides.ts"
+import { type Details, prepareDetails, readDetails } from "./engine/inspect.ts"
+import { createSession, type FileSession } from "./engine/file-session.ts"
+import { openInEditor, type SourceLocation } from "./engine/sources.ts"
+import {
+  followStructure,
+  remove,
+  structureChanges,
+} from "./engine/structure.ts"
+import {
+  hostNodes,
+  loadTree,
+  locate,
+  nodeAt,
+  pathTo,
+  rootOf,
+  type Tree,
+  type TreeNode,
+} from "./engine/tree.ts"
+import {
+  filePlacement,
+  freeDock,
+  type Placement,
+  type Placements,
+  savePlacement,
+  TREE,
+  treePlacement,
+} from "./ui/placement.ts"
+
+const TABS = ["Tree", "Props", "State", "Force", "Changes"] as const
+export type Tab = (typeof TABS)[number]
+
+export type OpenFile = {
+  location: SourceLocation
+  isOpen: boolean
+  session: FileSession
+}
+
+type State = {
+  /** The tab last chosen, which may have nothing to show right now. */
+  tab: Tab
+  isPicking: boolean
+  isOpen: boolean
+  tree: Tree | null
+  selected: TreeNode | null
+  hovered: TreeNode | null
+  expanded: ReadonlySet<string>
+  details: Details | null
+  /** False while the source is still being read for more props and state. */
+  isSettled: boolean
+  changes: Change[]
+  /** A preset's key, or the link of a custom editor. */
+  editor: string | null
+  /** Shown in place of the tabs. `pending` opens once an editor is chosen. */
+  settings: { pending: SourceLocation | null } | null
+  /** Each has its own window, which stays in here while it's minimized. */
+  files: OpenFile[]
+  /** The windows from bottom to top: the tree, and one per file. */
+  stack: string[]
+  placements: Placements
+}
+
+let state: State = {
+  tab: "Tree",
+  isPicking: false,
+  isOpen: false,
+  tree: null,
+  selected: null,
+  hovered: null,
+  expanded: new Set(),
+  details: null,
+  isSettled: true,
+  changes: [],
+  editor: readEditor(),
+  settings: null,
+  files: [],
+  stack: [TREE],
+  placements: { [TREE]: treePlacement() },
+}
+
+const listeners = new Set<() => void>()
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+const getState = () => state
+
+export const usePuppet = () =>
+  useSyncExternalStore(subscribe, getState, getState)
+
+function update(next: Partial<State>) {
+  state = { ...state, ...next }
+  for (const listener of listeners) listener()
+}
+
+const allChanges = () => [...structureChanges(), ...getChanges()]
+
+/* Reading the page */
+
+const REFRESH_MS = 100
+
+let wanted: FiberRoot | null = null
+let loading: Promise<void> | null = null
+let timer: ReturnType<typeof setTimeout> | undefined
+let refreshedAt = 0
+
+/** Called after every commit of the page's own React roots. */
+export function onCommit(root: FiberRoot) {
+  followStructure()
+  queueMicrotask(reapplyProps)
+  if (!state.isOpen && !state.isPicking) return
+  if (root !== state.tree?.root || timer) return
+  // The first commit shows up right away, and only a burst has to wait.
+  const wait = Math.max(0, refreshedAt + REFRESH_MS - Date.now())
+  timer = setTimeout(() => {
+    timer = undefined
+    refreshedAt = Date.now()
+    void refresh(root)
+  }, wait)
+}
+
+/** Resolves once the tree is current, even if a load was already running. */
+function refresh(root: FiberRoot): Promise<void> {
+  wanted = root
+  loading ??= loadWanted()
+  return loading
+}
+
+async function loadWanted() {
+  try {
+    while (wanted) {
+      const root = wanted
+      wanted = null
+      const tree = await loadTree(root)
+      const before = state.selected
+      const selected = before && survivor(tree, before)
+      const hovered = state.hovered && tree.byId.get(state.hovered.id)
+      await Promise.all([
+        selected && locate(selected),
+        selected && prepareDetails(selected),
+        hovered && locate(hovered),
+      ])
+      // Something else was chosen in the meantime, so don't switch back.
+      if (state.selected !== before) {
+        wanted ??= root
+        continue
+      }
+      update({
+        tree,
+        expanded:
+          state.tree?.root === root
+            ? state.expanded
+            : new Set([...state.expanded, ...firstLevels(tree.nodes)]),
+        selected,
+        hovered: state.hovered && (tree.byId.get(state.hovered.id) ?? null),
+        details: selected && readDetails(selected),
+        isSettled: true,
+        changes: allChanges(),
+      })
+    }
+  } finally {
+    loading = null
+  }
+}
+
+const FIRST_ROWS = 16
+
+/** Opens the tree from the root down, as far as it stays easy to scan. */
+function firstLevels(roots: TreeNode[]): ReadonlySet<string> {
+  const expanded = new Set<string>()
+  let rows = roots.length
+  for (let level = roots; level.length > 0;) {
+    const next = level.flatMap(({ children }) => children)
+    rows += next.length
+    if (rows > FIRST_ROWS) break
+    for (const { id, children } of level) if (children.length) expanded.add(id)
+    level = next
+  }
+  return expanded
+}
+
+/** Forcing an error unmounts the component, so fall back to its parent. */
+function survivor(tree: Tree, node: TreeNode): TreeNode | null {
+  for (let at: TreeNode | null = node; at; at = at.parent) {
+    const match = tree.byId.get(at.id)
+    if (match) return match
+  }
+  return null
+}
+
+async function treeAt(element: Element): Promise<Tree | null> {
+  const root = rootOf(element)
+  if (!root) return null
+  if (state.tree?.root !== root) await refresh(root)
+  return state.tree?.root === root ? state.tree : null
+}
+
+/* Actions */
+
+/** Resolving source files takes a moment, so begin before they're needed. */
+export async function preload() {
+  const root = state.tree?.root.current.child ? state.tree.root : firstRoot()
+  if (root) await refresh(root)
+}
+
+function firstRoot() {
+  for (const element of document.body.querySelectorAll("*")) {
+    const root = rootOf(element)
+    if (root) return root
+  }
+  return null
+}
+
+const OPEN_WAIT_MS = 150
+
+export async function open() {
+  // Usually enough for the panel to open with the tree already in it.
+  await Promise.race([
+    preload(),
+    new Promise((resolve) => setTimeout(resolve, OPEN_WAIT_MS)),
+  ])
+  update({ isOpen: true })
+}
+
+export function startPicking() {
+  update({ isPicking: true, hovered: null, settings: null })
+  void preload()
+}
+
+/** Leaves out empty tabs, and falls back to the tree when yours is one. */
+export function visibleTabs({ tab, details, isSettled, changes }: State) {
+  const hasContent: Record<Tab, boolean> = {
+    Tree: true,
+    Props: !!details?.props.length,
+    State: !!details?.states.length,
+    Force:
+      !!details?.loading.set || !!details?.error.set || !!details?.instances,
+    Changes: changes.length > 0,
+  }
+  const tabs = TABS.filter(
+    // Its content may be a moment away, so don't jump to the tree and back.
+    (name) => hasContent[name] || (name === tab && details && !isSettled)
+  )
+  return { tabs, active: tabs.includes(tab) ? tab : "Tree" }
+}
+
+export const showTab = (tab: Tab) => update({ tab, hovered: null })
+
+export const stopPicking = () => update({ isPicking: false, hovered: null })
+
+export async function hoverElement(element: Element | null) {
+  const tree = element && (await treeAt(element))
+  if (!state.isPicking) return
+  hover(tree ? nodeAt(tree, element) : null)
+}
+
+export async function pickElement(element: Element) {
+  const tree = await treeAt(element)
+  const node = tree && nodeAt(tree, element)
+  if (!node) return
+  update({ isPicking: false, isOpen: true, hovered: null })
+  await select(node)
+}
+
+export function hover(node: TreeNode | null) {
+  if (state.hovered === node) return
+  update({ hovered: node })
+  if (!node || node.location) return
+  void locate(node).then(() => {
+    if (state.hovered === node) update({ hovered: node })
+  })
+}
+
+async function select(node: TreeNode) {
+  const expanded = new Set(state.expanded)
+  for (const ancestor of pathTo(node)) expanded.add(ancestor.id)
+  update({
+    selected: node,
+    expanded,
+    details: readDetails(node),
+    isSettled: false,
+  })
+  await Promise.all([locate(node), prepareDetails(node)])
+  if (state.selected === node) {
+    update({ details: readDetails(node), isSettled: true })
+  }
+}
+
+/** Settles on the tree, or a choice with props could switch the tab mid-browse. */
+export function selectInTree(node: TreeNode) {
+  update({ tab: "Tree" })
+  return select(node)
+}
+
+export function toggle(node: TreeNode, isExpanded: boolean) {
+  const expanded = new Set(state.expanded)
+  if (isExpanded) expanded.add(node.id)
+  else expanded.delete(node.id)
+  update({ expanded })
+}
+
+export const close = () =>
+  update({ isOpen: false, isPicking: false, hovered: null, settings: null })
+
+export const openSettings = (pending: SourceLocation | null = null) =>
+  update({ settings: { pending }, hovered: null })
+
+export const closeSettings = () => update({ settings: null })
+
+export const goBack = () => (state.settings ? closeSettings() : close())
+
+/** Asks for an editor first when none has been chosen yet. */
+export function openFile(location: SourceLocation) {
+  if (state.editor) void openInEditor(state.editor, location)
+  else openSettings(location)
+}
+
+export function chooseEditor(editor: string) {
+  const pending = state.settings?.pending
+  saveEditor(editor)
+  update({ editor, settings: pending ? null : state.settings })
+  if (pending) void openInEditor(editor, pending)
+}
+
+export const isPicking = () => state.isPicking
+
+export const undoEverything = () => {
+  for (const change of [...getChanges(), ...structureChanges()]) change.undo()
+  update({ changes: allChanges() })
+}
+
+/** A file that's already open jumps to the new line in its own window. */
+export function viewFile(location: SourceLocation) {
+  const { file } = location
+  const { files, stack, placements } = state
+  const known = files.find((open) => open.location.file === file)
+  if (known) {
+    void known.session.show(location)
+    update({
+      files: files.map((open) =>
+        open === known ? { ...known, location, isOpen: true } : open
+      ),
+      stack: toTop(file),
+    })
+    return
+  }
+  const below = stack.findLast((id) => id !== TREE)
+  update({
+    files: [
+      ...files,
+      { location, isOpen: true, session: createSession(location) },
+    ],
+    stack: toTop(file),
+    placements: {
+      ...placements,
+      [file]: filePlacement(
+        file,
+        placements,
+        below ? placements[below] : undefined
+      ),
+    },
+  })
+}
+
+const setFileOpen = (file: string, isOpen: boolean) =>
+  update({
+    files: state.files.map((open) =>
+      open.location.file === file ? { ...open, isOpen } : open
+    ),
+  })
+
+export const minimizeFile = (file: string) => setFileOpen(file, false)
+
+export function restoreFile(file: string) {
+  setFileOpen(file, true)
+  bringToFront(file)
+}
+
+export function closeFile(file: string) {
+  const closed = state.files.find((open) => open.location.file === file)
+  closed?.session.destroy()
+  const placements = { ...state.placements }
+  delete placements[file]
+  update({
+    files: state.files.filter(({ location }) => location.file !== file),
+    stack: state.stack.filter((id) => id !== file),
+    placements,
+  })
+}
+
+const toTop = (id: string) => [
+  ...state.stack.filter((other) => other !== id),
+  id,
+]
+
+export function bringToFront(id: string) {
+  if (state.stack.at(-1) !== id) update({ stack: toTop(id) })
+}
+
+/** Returns where the button ends up, clear of the other ones. */
+export function moveWindow(id: string, { dock, point }: Placement) {
+  const placement = { dock: freeDock(id, dock, state.placements), point }
+  savePlacement(id, placement)
+  update({ placements: { ...state.placements, [id]: placement } })
+  return placement.dock
+}
+
+/** Moves on to a neighbor, so pressing Delete again removes that one. */
+export function removeNode(node: TreeNode) {
+  const isSelected =
+    state.selected && pathTo(state.selected).some(({ id }) => id === node.id)
+  const siblings = node.parent?.children ?? state.tree?.nodes ?? []
+  const at = siblings.indexOf(node)
+  const next = siblings[at + 1] ?? siblings[at - 1] ?? node.parent
+  remove(node)
+  if (next && isSelected) void selectInTree(next)
+  update({ hovered: null, changes: allChanges() })
+}
+
+/* Copying */
+
+const MAX_HTML = 200
+
+export function describe(node: TreeNode, changes: Change[]): string {
+  const { location } = node
+  const at = location
+    ? ` at ${location.file}:${location.line}:${location.column}`
+    : ""
+  const lines = [`<${node.name}>${at}`]
+
+  const path = pathTo(node)
+    .filter((at) => at === node || at.kind !== "element")
+    .map(({ name }) => name)
+  if (path.length > 1) lines.push(`In ${path.join(" > ")}`)
+
+  const element = hostNodes(node).find((host) => host instanceof Element)
+  if (element) {
+    const html = (element.cloneNode() as Element).outerHTML
+    lines.push(html.length > MAX_HTML ? `${html.slice(0, MAX_HTML)}…` : html)
+  }
+
+  if (changes.length > 0) {
+    lines.push("", "Forced in the browser to show this state:")
+    for (const change of changes) lines.push(`- ${describeChange(change)}`)
+  }
+  return lines.join("\n")
+}
+
+function describeChange({ id, component, label, from, to }: Change) {
+  if (id.startsWith("loading")) return "Suspense fallback is showing"
+  if (id.startsWith("error")) return `${component} is showing its error UI`
+  if (id.startsWith("remove")) return `${component} is removed`
+  if (id.startsWith("count")) return `${component} is shown ${to} times`
+  const kind = id.startsWith("state") ? "state" : "prop"
+  const text = (value: unknown) => JSON.stringify(value) ?? "not set"
+  return `${component} ${kind} ${label}: ${text(from)} → ${text(to)}`
+}

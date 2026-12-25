@@ -1,0 +1,69 @@
+import {
+  type DiskFile,
+  FILE_PATH,
+  isLoopbackHost,
+  type SaveRequest,
+  TOKEN_HEADER,
+} from "../server/protocol.ts"
+
+/** Its message comes from the file server and is meant to be shown. */
+export class DiskError extends Error {
+  readonly isConflict: boolean
+
+  constructor(message: string, isConflict = false) {
+    super(message)
+    this.isConflict = isConflict
+  }
+}
+
+function readAddress() {
+  let address: string | undefined
+  try {
+    // Written out in full, since the bundler replaces exactly this.
+    address = process.env.REACT_PUPPET_FILES
+  } catch {
+    // Without a bundler that does, there's no `process` either.
+  }
+  const [, port, token, root] = address?.match(/^(\d+):([\w-]+):(.+)$/) ?? []
+  return port && isLoopbackHost(location.hostname)
+    ? { url: `http://127.0.0.1:${port}${FILE_PATH}`, token, root }
+    : null
+}
+
+const server = readAddress()
+
+/** False without `withReactPuppet` in the Next config. */
+export const hasDisk = server !== null
+
+/** What the paths of files are relative to, as a full path. */
+export const diskRoot = server?.root ?? null
+
+async function ask<T>(query: string, init?: RequestInit): Promise<T> {
+  if (!server) throw new DiskError("There's no file server.")
+  const response = await fetch(server.url + query, {
+    ...init,
+    headers: {
+      ...(init?.body ? { "content-type": "application/json" } : {}),
+      [TOKEN_HEADER]: server.token,
+    },
+  }).catch(() => {
+    throw new DiskError("The dev server isn't answering.")
+  })
+  const reply = (await response.json()) as T & { error?: string }
+  if (!response.ok) {
+    throw new DiskError(
+      reply.error ?? "The dev server refused.",
+      response.status === 409
+    )
+  }
+  return reply
+}
+
+export const readFromDisk = (file: string) =>
+  ask<DiskFile>(`?${new URLSearchParams({ file })}`)
+
+export const saveToDisk = (save: SaveRequest) =>
+  ask<Pick<DiskFile, "version">>("", {
+    method: "POST",
+    body: JSON.stringify(save),
+  })

@@ -1,0 +1,24 @@
+html {
+  scroll-behavior: smooth;
+  /* Leaves some room above what you jump to. */
+  scroll-padding-top: 4.25rem;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  font-synthesis: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+button,
+input,
+select,
+textarea {
+  letter-spacing: inherit;
+}
+
+*::selection {
+  background: var(--foreground);
+  color: var(--background);
+}

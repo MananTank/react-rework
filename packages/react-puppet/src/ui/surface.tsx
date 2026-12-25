@@ -1,0 +1,87 @@
+import { type ComponentProps, type ReactNode, useState } from "react"
+import { bringToFront, moveWindow, usePuppet } from "../store.ts"
+import { DockButton } from "./dock-button.tsx"
+import { FloatingWindow } from "./floating-window.tsx"
+import type { Icon } from "./icons.tsx"
+
+/** A round button that grows into a window and back. */
+export function Surface({
+  id,
+  label,
+  icon,
+  text,
+  isUnsaved,
+  buttonLabel,
+  isActive,
+  isExpanded,
+  takesFocus = false,
+  onHover,
+  onPress,
+  children,
+}: {
+  id: string
+  label: string
+  icon: ComponentProps<typeof Icon>["name"]
+  /** Shown on the button beside the icon. */
+  text?: string
+  isUnsaved?: boolean
+  buttonLabel: string
+  isActive?: boolean
+  isExpanded: boolean
+  /** Whether it takes the focus when it first shows up. */
+  takesFocus?: boolean
+  onHover?: () => void
+  onPress: () => void
+  children: ReactNode
+}) {
+  const { stack, placements } = usePuppet()
+  const placement = placements[id]
+  const [isWindowShown, setIsWindowShown] = useState(isExpanded)
+  if (isExpanded && !isWindowShown) setIsWindowShown(true)
+
+  /** The button and the window hand the focus to each other. */
+  const [hasFocus, setHasFocus] = useState(takesFocus)
+
+  if (!isWindowShown) {
+    return (
+      <DockButton
+        icon={icon}
+        text={text}
+        isUnsaved={isUnsaved}
+        label={buttonLabel}
+        isActive={isActive}
+        dock={placement.dock}
+        hasFocus={hasFocus}
+        onDock={(dock) => moveWindow(id, { dock, point: null })}
+        onHover={onHover}
+        onPress={(isKeyboard) => {
+          if (isKeyboard) setHasFocus(true)
+          onPress()
+        }}
+      />
+    )
+  }
+  return (
+    <FloatingWindow
+      id={id}
+      label={label}
+      icon={icon}
+      text={text}
+      isUnsaved={isUnsaved}
+      level={stack.indexOf(id)}
+      isExpanded={isExpanded}
+      placement={placement}
+      hasFocus={hasFocus}
+      // The button follows, so the window shrinks toward a spot nearby.
+      onMove={(point, dock) => moveWindow(id, { dock, point })}
+      onCollapsed={(hadFocus) => {
+        setHasFocus(hadFocus)
+        setIsWindowShown(false)
+      }}
+      onFront={() => bringToFront(id)}
+      onPress={onPress}
+    >
+      {children}
+    </FloatingWindow>
+  )
+}
