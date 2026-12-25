@@ -10,6 +10,8 @@ export const TOKEN_HEADER = "x-react-puppet-token"
 export const FILE_PATH = "/file"
 
 export type DiskFile = { text: string; version: string }
+/** Without a file, the import leads to a library. */
+export type FoundImport = { file: string | null }
 export type SaveRequest = { file: string; text: string; version: string }
 
 export function isLoopbackHost(hostname: string) {

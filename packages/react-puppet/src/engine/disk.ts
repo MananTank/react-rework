@@ -1,6 +1,7 @@
 import {
   type DiskFile,
   FILE_PATH,
+  type FoundImport,
   isLoopbackHost,
   type SaveRequest,
   TOKEN_HEADER,
@@ -61,6 +62,12 @@ async function ask<T>(query: string, init?: RequestInit): Promise<T> {
 
 export const readFromDisk = (file: string) =>
   ask<DiskFile>(`?${new URLSearchParams({ file })}`)
+
+/** The project's own file behind an import, or null when it's a library's. */
+export const findOnDisk = (from: string, name: string) =>
+  ask<FoundImport>(`?${new URLSearchParams({ file: from, import: name })}`)
+    .then(({ file }) => file ?? null)
+    .catch(() => null)
 
 export const saveToDisk = (save: SaveRequest) =>
   ask<Pick<DiskFile, "version">>("", {

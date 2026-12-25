@@ -43,6 +43,7 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Changes         | Undoes one change, or all of them                                    |
 | View file       | Edits a component's file on the page, and saves it with Cmd+S        |
 | Highlight       | In a file's window, hovering code outlines what it made on the page  |
+| Cmd+click       | In a file's window, opens the file that defines the component        |
 | Open in editor  | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
 
 ### Saving files

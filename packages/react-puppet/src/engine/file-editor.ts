@@ -32,6 +32,8 @@ import {
   lineNumbers,
 } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
+import { componentLinks } from "./component-links.ts"
+import { type Definition, findDefinition } from "./definitions.ts"
 import { jsxStart } from "./jsx.ts"
 import type { SourceLocation } from "./sources.ts"
 
@@ -56,6 +58,12 @@ const theme = EditorView.theme(
     ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 14px" },
     ".cm-target": {
       backgroundColor: "color-mix(in oklab, var(--accent) 22%, transparent)",
+    },
+    ".cm-link, .cm-link *": {
+      color: "var(--accent)",
+      textDecoration: "underline",
+      textUnderlineOffset: "3px",
+      cursor: "pointer",
     },
     ".cm-content ::selection": {
       backgroundColor: "color-mix(in oklab, var(--accent) 45%, transparent)",
@@ -130,14 +138,19 @@ export function createFileEditor({
   file,
   text,
   isReadOnly,
+  readText,
   onDirty,
   onSave,
+  onOpen,
 }: {
   file: string
   text: string
   isReadOnly: boolean
+  /** Reads any of the project's files, to find where components are defined. */
+  readText: (file: string) => Promise<string>
   onDirty: (isDirty: boolean) => void
   onSave: () => void
+  onOpen: (definition: Definition) => void
 }) {
   const separator = new Compartment()
   let isDirty = false
@@ -173,6 +186,11 @@ export function createFileEditor({
         syntaxHighlighting(colors),
         theme,
         target,
+        componentLinks({
+          find: (name) =>
+            findDefinition(file, name, readText).catch(() => null),
+          onOpen,
+        }),
         EditorView.updateListener.of(({ docChanged, changes }) => {
           if (!docChanged) return
           edits = edits.compose(changes)
@@ -266,6 +284,8 @@ export function createFileEditor({
         selection: { anchor: from },
         effects: [setTarget.of(from), scroll],
       })
+      // Escape and Cmd+S are for the window with the focus. A new one takes it.
+      if (view.dom.isConnected) view.focus()
     },
 
     attach(parent: HTMLElement) {

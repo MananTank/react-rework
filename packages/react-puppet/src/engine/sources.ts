@@ -19,8 +19,11 @@ export type SourceLocation = {
   column: number
   /** False for anything that lives in node_modules. */
   isApp: boolean
-  /** The same spot in the bundle, whose source map has the file's text. */
-  frame: StackFrame
+  /**
+   * The same spot in the bundle, whose source map has the file's text. Null
+   * when it was found in the files on disk instead.
+   */
+  frame: StackFrame | null
 }
 
 // React prefixes the URL of a server component's frame with its environment.
@@ -275,10 +278,12 @@ export async function readDefinitionSource(fiber: Fiber) {
 }
 
 /** The original text of a whole file, or null when its source map lacks it. */
-export const readFile = ({ file, frame }: SourceLocation) =>
-  SERVER_URL.test(frame.fileName ?? "")
+export async function readFile({ file, frame }: SourceLocation) {
+  if (!frame) return null
+  return SERVER_URL.test(frame.fileName ?? "")
     ? readServerFile(file, frame)
     : readClientFile(frame)
+}
 
 async function readClientFile(frame: StackFrame) {
   if (!frame.fileName) return null

@@ -23,6 +23,12 @@ const NO_SERVER = "Read-only. Add withReactPuppet to next.config to edit."
 
 const unsaved = new Set<string>()
 
+/** Every open file. Its text can be ahead of the one on disk. */
+const editors = new Map<string, FileEditor>()
+
+const readText = async (file: string) =>
+  editors.get(file)?.getText() ?? (await readFromDisk(file)).text
+
 const warnBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault()
 
 function setUnsaved(file: string, isDirty: boolean) {
@@ -52,7 +58,10 @@ const messageOf = (error: unknown) =>
   error instanceof DiskError ? error.message : "Something went wrong."
 
 /** One open file. It outlives its window, which is gone while minimized. */
-export function createSession(first: SourceLocation) {
+export function createSession(
+  first: SourceLocation,
+  onOpen: (location: SourceLocation) => void
+) {
   const { file } = first
   let state: FileState = {
     status: "loading",
@@ -103,7 +112,10 @@ export function createSession(first: SourceLocation) {
             })
           },
           onSave: () => void save(),
+          readText,
+          onOpen: (found) => onOpen({ ...found, isApp: true, frame: null }),
         })
+        editors.set(file, editor)
         editor.trace(sources)
         update({ status: "ready", readOnly: found.readOnly })
       } else await catchUp()
@@ -193,6 +205,7 @@ export function createSession(first: SourceLocation) {
       isClosed = true
       window.removeEventListener("focus", onFocus)
       setUnsaved(file, false)
+      editors.delete(file)
       editor?.destroy()
     },
   }

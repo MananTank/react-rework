@@ -5,9 +5,12 @@ import fs from "node:fs"
 import http, { type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
+import { findImport } from "./find-import.ts"
 import { FileError, readProjectFile, saveProjectFile } from "./project-files.ts"
 import {
+  type DiskFile,
   FILE_PATH,
+  type FoundImport,
   isLoopbackHost,
   type SaveRequest,
   TOKEN_HEADER,
@@ -65,7 +68,11 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
 
     if (request.method === "GET") {
       const file = url.searchParams.get("file") ?? ""
-      send(response, 200, readProjectFile(root, file))
+      const name = url.searchParams.get("import")
+      const found: DiskFile | FoundImport = name
+        ? { file: findImport(root, file, name) }
+        : readProjectFile(root, file)
+      send(response, 200, found)
     } else if (request.method === "POST") {
       const body = parseSave(await readBody(request))
       send(response, 200, saveProjectFile(root, body))

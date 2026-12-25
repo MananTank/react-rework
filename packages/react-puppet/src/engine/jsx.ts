@@ -30,3 +30,25 @@ export function jsxStart(state: EditorState, pos: number, side: -1 | 1) {
   })
   return next ?? start
 }
+
+/** A component's name in a tag, split at its dots. */
+export type ComponentTag = { from: number; to: number; name: string[] }
+
+/** The tag at a position, unless it's a plain element such as <div>. */
+export function componentTag(
+  state: EditorState,
+  pos: number,
+  side: -1 | 1
+): ComponentTag | null {
+  const tree = ensureSyntaxTree(state, pos, PARSE_MS) ?? syntaxTree(state)
+  let node = tree.resolveInner(pos, side)
+  while (node.parent?.name === "JSXMemberExpression") node = node.parent
+  const isTag = /^JSX(?:Open|SelfClosing|Close)Tag$/.test(
+    node.parent?.name ?? ""
+  )
+  if (!isTag || !/^JSX(?:Identifier|MemberExpression)$/.test(node.name)) {
+    return null
+  }
+  const { from, to } = node
+  return { from, to, name: state.sliceDoc(from, to).split(/\s*\.\s*/) }
+}

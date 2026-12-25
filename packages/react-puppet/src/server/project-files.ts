@@ -23,7 +23,7 @@ const versionOf = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("base64url")
 
 /** Symlinks are followed first, since one inside the project can lead out. */
-function resolveFile(root: string, file: string) {
+export function resolveFile(root: string, file: string) {
   const refuse = (status: number, message: string): never => {
     throw new FileError(status, message)
   }

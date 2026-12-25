@@ -382,7 +382,7 @@ export function viewFile(location: SourceLocation) {
         location,
         isOpen: true,
         isHighlighting: true,
-        session: createSession(location),
+        session: createSession(location, viewFile),
       },
     ],
     stack: toTop(file),
