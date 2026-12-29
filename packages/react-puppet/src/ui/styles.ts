@@ -78,6 +78,7 @@ export const styles = /* css */ `
   position: fixed;
   display: flex;
   width: var(--panel-width);
+  height: var(--panel-height);
   overflow: hidden;
   border-radius: 14px;
   background: var(--surface);
@@ -315,6 +316,23 @@ button {
   border-radius: 7px;
   background: var(--raised);
   font-weight: 500;
+}
+
+.spacing-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spacing-css {
+  width: 112px;
+  height: 28px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  resize: none;
 }
 
 .dock-button {

@@ -186,7 +186,7 @@ function windowStyle(id: WindowId, { dock, point }: Placement): CSSProperties {
   const { width, height } = SIZES[id]
   const size = {
     "--panel-width": `min(${width}px, 100vw - ${CORNER * 2}px)`,
-    height,
+    "--panel-height": `${height}px`,
   }
   if (!point) {
     return {

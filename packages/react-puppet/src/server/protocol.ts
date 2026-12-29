@@ -51,15 +51,14 @@ export type JsxSite = {
   owner: ComponentSite | null
 }
 
+export type PropWrite = { path: Path; from?: unknown; to?: unknown }
+
+/** The copies that have it, when it's inside of something repeated. */
+type Copies = { only: { repeat: string; copies: number[] } | null }
+
 export type ChangeRequest = { id: string; jsx: JsxSite } & (
-  | {
-      kind: "prop"
-      path: Path
-      from?: unknown
-      to?: unknown
-      /** The copies that have it, when it's inside of something repeated. */
-      only: { repeat: string; copies: number[] } | null
-    }
+  | ({ kind: "prop" } & PropWrite & Copies)
+  | ({ kind: "spacing"; writes: PropWrite[] } & Copies)
   | { kind: "removed" }
   | { kind: "instances"; to: number }
 )

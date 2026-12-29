@@ -11,13 +11,13 @@ import { Panel } from "./panel.tsx"
 import { CODE, TREE } from "./placement.ts"
 import { Surface } from "./surface.tsx"
 
-export function Shell() {
-  const { isOpen, isPicking, files } = usePuppet()
+export function Shell({ root }: { root: ShadowRoot }) {
+  const { isOpen, isPicking, files, spacing } = usePuppet()
   return (
     <>
       <Surface
         id={TREE}
-        label="Component tree"
+        label={spacing ? "Spacing inspector" : "Component tree"}
         icon={isPicking ? "pick" : "tree"}
         buttonLabel={isPicking ? "Stop picking (Esc)" : "Open component tree"}
         isActive={isPicking}
@@ -26,7 +26,7 @@ export function Shell() {
         onHover={preload}
         onPress={() => (isPicking ? stopPicking() : void open())}
       >
-        <Panel />
+        <Panel root={root} />
       </Surface>
       {files.length > 0 && <FileSurface />}
     </>

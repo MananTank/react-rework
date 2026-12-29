@@ -73,6 +73,27 @@ export default function Page() {
       </Section>
 
       <Section
+        id="spacing"
+        text="Choose Spacing at the top of the panel. Point at a gap to see what made it, including the CSS selector or Tailwind class when available. Click or tap to pin it and drag a slider to change it."
+      >
+        <Text>
+          Lighter stripes mark other gaps that share the same rule. Pick text to
+          adjust line height. For an auto margin or a growing spacer, switch
+          between Auto and Fixed to try a pixel value.
+        </Text>
+        <Text>
+          Click the same space again or press Escape to unpin it. The back arrow
+          returns to the tree.
+        </Text>
+        <Text>
+          Save in the spacing panel writes just your spacing edits. It updates
+          matching Tailwind classes or sets a local style on the JSX element.
+          Changes shows where the edits went and asks before updating shared
+          code. If the source can’t be edited, Copy CSS gives you the overrides.
+        </Text>
+      </Section>
+
+      <Section
         id="force"
         text="The Force tab holds a loading or error state open, so you can style it without breaking anything on purpose."
       >

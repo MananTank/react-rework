@@ -14,6 +14,7 @@ export const groups: { label: string; sections: Section[] }[] = [
     label: "Change things",
     sections: [
       { id: "props", title: "Props and state" },
+      { id: "spacing", title: "Spacing" },
       { id: "force", title: "Loading and errors" },
       { id: "structure", title: "Duplicate and delete" },
       { id: "undo", title: "Undo" },

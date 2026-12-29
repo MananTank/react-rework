@@ -90,10 +90,25 @@ function tryPlan(
     (change: ChangeRequest): change is Kind<K> =>
       change.kind === kind
 
-  attempt(changes.filter(isKind("prop")), (change) => {
-    const { id, jsx, path, from, to, only } = change
+  const props = changes.filter(
+    (change) => change.kind === "prop" || change.kind === "spacing"
+  )
+  attempt(props, (change) => {
+    const { id, jsx, only } = change
     const scene = code.sceneOf(jsx)
-    const edits = writeProp(scene, path, { from, to }, code)
+    // The longhands that freeze an automatic spacer belong together. Resolve
+    // all of them before accepting any edit into the plan.
+    const writes = change.kind === "spacing" ? change.writes : [change]
+    const edits = writes.flatMap(({ path, from, to }) =>
+      writeProp(scene, path, { from, to }, code)
+    )
+    if (
+      change.kind === "spacing" &&
+      edits.some((edit, i) =>
+        edits.slice(0, i).some((other) => meet(other, edit))
+      )
+    )
+      throw new Refusal(CONFLICT, spotOf(scene.file, scene.element.start))
     for (const edit of edits) checkLock(edit.file)
     const known = edits.map((edit) =>
       stepsIn(edit.file).find(
@@ -166,9 +181,8 @@ function tryPlan(
     made.set(id, [wholeOf(scene)])
   })
 
-  const orphans = changes.filter(
+  const orphans = props.filter(
     (change) =>
-      change.kind === "prop" &&
       change.only &&
       !change.only.copies.includes(0) &&
       !shifts.has(change.only.repeat) &&
@@ -204,7 +218,7 @@ function tryPlan(
     const { id } = change
     const edits = made.get(id)
     if (!edits || problems.has(id)) continue
-    const copied = isKind("prop")(change) && made.get(change.only?.repeat ?? "")
+    const copied = "only" in change && made.get(change.only?.repeat ?? "")
     // It's in the code of the copies, which are only new.
     if (copied && edits.every((edit) => meet(edit, copied[0]))) continue
     // The same edit can be there for several of them.

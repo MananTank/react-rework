@@ -4,8 +4,15 @@ import { preview } from "../engine/inspect.ts"
 import type { Change } from "../engine/overrides.ts"
 import type { CodeSpot, Use } from "../server/protocol.ts"
 import type { Outcome } from "../engine/save-changes.ts"
-import { saveChanges, undoEverything, usePuppet, viewFile } from "../store.ts"
+import {
+  saveChanges,
+  undoChange,
+  undoEverything,
+  usePuppet,
+  viewFile,
+} from "../store.ts"
 import { Icon } from "./icons.tsx"
+import { CopyCss } from "./spacing/copy-css.tsx"
 
 export function ChangesView() {
   const { changes, outcomes } = usePuppet()
@@ -22,7 +29,7 @@ export function ChangesView() {
             title="Undo"
             onClick={(event) => {
               keepFocus(event)
-              change.undo()
+              undoChange(change)
             }}
           >
             <Icon name="undo" />
@@ -41,6 +48,7 @@ export function ChangesView() {
           >
             Undo all
           </button>
+          {changes.some((change) => change.kind === "spacing") && <CopyCss />}
           {hasDisk && (
             <button
               type="button"
@@ -72,7 +80,9 @@ function ChangeText({ change, outcome }: ChangeTextProps) {
     <div className="change-text">
       <p>
         {change.component} <b>{change.label}</b>
-        {"to" in change && ` → ${preview(change.to)}`}
+        {change.kind === "spacing"
+          ? ` → ${change.to}px`
+          : "to" in change && ` → ${preview(change.to)}`}
       </p>
       {outcome && (
         <p

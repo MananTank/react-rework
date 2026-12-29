@@ -1,9 +1,9 @@
 import { type ComponentProps, type ReactNode, useState } from "react"
-import { bringToFront, moveWindow, usePuppet } from "../store.ts"
+import { bringToFront, moveWindow, stopSpacing, usePuppet } from "../store.ts"
 import { DockButton } from "./dock-button.tsx"
 import { FloatingWindow } from "./floating-window.tsx"
 import type { Icon } from "./icons.tsx"
-import type { WindowId } from "./placement.ts"
+import { TREE, type WindowId } from "./placement.ts"
 
 /** A round button that grows into a window and back. */
 export function Surface({
@@ -32,7 +32,7 @@ export function Surface({
   onPress: () => void
   children: ReactNode
 }) {
-  const { front, placements } = usePuppet()
+  const { front, placements, spacing } = usePuppet()
   const placement = placements[id]
   const [isWindowShown, setIsWindowShown] = useState(isExpanded)
   if (isExpanded && !isWindowShown) setIsWindowShown(true)
@@ -71,6 +71,8 @@ export function Surface({
       // The button follows, so the window shrinks toward a spot nearby.
       onMove={(point, dock) => moveWindow(id, { dock, point })}
       onCollapsed={(hadFocus) => {
+        // Keep the compact panel's size until it has shrunk into the button.
+        if (id === TREE && spacing) stopSpacing()
         setHasFocus(hadFocus)
         setIsWindowShown(false)
       }}

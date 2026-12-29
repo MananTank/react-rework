@@ -2,6 +2,8 @@ import type { FiberRoot } from "bippy"
 import { useSyncExternalStore } from "react"
 import { readEditor, saveEditor } from "./engine/editors.ts"
 import { type Change, getChanges, reapplyProps } from "./engine/overrides.ts"
+import { spacingEdits } from "./engine/spacing/edits.ts"
+import type { Reading, Source } from "./engine/spacing/geometry.ts"
 import type { Outcome } from "./engine/save-changes.ts"
 import { type Details, prepareDetails, readDetails } from "./engine/inspect.ts"
 import { createSession, type FileSession } from "./engine/file-session.ts"
@@ -52,6 +54,8 @@ type State = {
   /** The tab last chosen, which may have nothing to show right now. */
   tab: Tab
   isPicking: boolean
+  /** A null selection in this mode means the pointer is free to inspect. */
+  spacing: { pinned: Reading | null } | null
   isOpen: boolean
   tree: Tree | null
   selected: TreeNode | null
@@ -87,6 +91,7 @@ const treeSpot = treePlacement()
 let state: State = {
   tab: "Tree",
   isPicking: false,
+  spacing: null,
   isOpen: false,
   tree: null,
   selected: null,
@@ -125,7 +130,11 @@ function update(next: Partial<State>) {
   for (const listener of listeners) listener()
 }
 
-const allChanges = () => [...structureChanges(), ...getChanges()]
+const allChanges = () => [
+  ...structureChanges(),
+  ...getChanges(),
+  ...spacingEdits.list(),
+]
 
 /* Reading the page */
 
@@ -270,12 +279,38 @@ export async function open() {
     preload(),
     new Promise((resolve) => setTimeout(resolve, OPEN_WAIT_MS)),
   ])
-  update({ isOpen: true })
+  update({ isOpen: true, spacing: null })
 }
 
 export function startPicking() {
-  update({ isPicking: true, hovered: [], settings: null })
+  update({ isPicking: true, hovered: [], settings: null, spacing: null })
   void preload()
+}
+
+export const startSpacing = () =>
+  update({
+    spacing: { pinned: null },
+    isPicking: false,
+    hovered: [],
+    settings: null,
+  })
+
+export const stopSpacing = () => update({ spacing: null })
+export const isInspectingSpacing = () => state.isOpen && !!state.spacing
+
+export function pinSpace(pinned: Reading | null) {
+  if (state.spacing) update({ spacing: { pinned } })
+}
+
+export function editSpacing(source: Source, value: number | null) {
+  if (value === null) spacingEdits.restore(source)
+  else spacingEdits.apply(source, value)
+  update({ changes: allChanges() })
+}
+
+export function resetSpacing() {
+  spacingEdits.reset()
+  update({ changes: allChanges(), spacing: { pinned: null } })
 }
 
 /** Leaves out empty tabs, and falls back to the tree when yours is one. */
@@ -398,7 +433,12 @@ export const openSettings = (pending: SourceLocation | null = null) =>
 
 export const closeSettings = () => update({ settings: null })
 
-export const goBack = () => (state.settings ? closeSettings() : close())
+export function goBack() {
+  if (state.spacing?.pinned) pinSpace(null)
+  else if (state.spacing) stopSpacing()
+  else if (state.settings) closeSettings()
+  else close()
+}
 
 /** Asks for an editor first when none has been chosen yet. */
 export function openFile(location: SourceLocation) {
@@ -415,7 +455,14 @@ export function chooseEditor(editor: string) {
 
 export const isPicking = () => state.isPicking
 
+export function undoChange(change: Change) {
+  change.undo()
+  // Inline styles don't trigger a React commit to refresh the list.
+  if (change.kind === "spacing") update({ changes: allChanges() })
+}
+
 export const undoEverything = () => {
+  spacingEdits.reset()
   for (const change of [...getChanges(), ...structureChanges()]) change.undo()
   update({ changes: allChanges(), outcomes: NONE })
 }
@@ -426,10 +473,18 @@ let saving: Promise<void> | null = null
  * Writes the changes into the code. Those it can't write stay, with a reason.
  * One that would change more than itself waits until it's the confirmed one.
  */
-export const saveChanges = (confirmed: Change | null = null) =>
-  (saving ??= save(confirmed).finally(() => (saving = null)))
+export const saveChanges = (
+  confirmed: Change | null = null,
+  spacingOnly = confirmed?.kind === "spacing"
+) => (saving ??= save(confirmed, spacingOnly).finally(() => (saving = null)))
 
-async function save(confirmed: Change | null) {
+/** Show the regular results and confirmation UI without saving unrelated edits. */
+export function saveSpacing() {
+  update({ spacing: null, tab: "Changes", outcomes: NONE })
+  void saveChanges(null, true)
+}
+
+async function save(confirmed: Change | null, spacingOnly: boolean) {
   const { tree } = state
   if (!tree) return
   const [engine, sources] = await Promise.all([
@@ -438,7 +493,10 @@ async function save(confirmed: Change | null) {
   ])
   setSources(sources)
   const saved = [...state.outcomes].filter(([, { kind }]) => kind === "saved")
-  const outcomes = await engine.saveChanges(allChanges(), tree, confirmed)
+  const pending = allChanges().filter(
+    (change) => !spacingOnly || change.kind === "spacing"
+  )
+  const outcomes = await engine.saveChanges(pending, tree, confirmed)
   update({
     changes: allChanges(),
     outcomes: new Map([...(confirmed ? saved : []), ...outcomes]),
@@ -559,6 +617,8 @@ export function describe(node: TreeNode, changes: Change[]): string {
 
 function describeChange(change: Change) {
   const { kind, component, label } = change
+  if (kind === "spacing")
+    return `${component} ${label}: ${change.from}px → ${change.to}px`
   if (kind === "loading") return "Suspense fallback is showing"
   if (kind === "error") return `${component} is showing its error UI`
   if (kind === "removed") return `${component} is removed`

@@ -8,6 +8,7 @@ import {
 } from "bippy"
 import { cloneElement, isValidElement, type ReactNode } from "react"
 import type { Path } from "../server/protocol.ts"
+import type { Source } from "./spacing/geometry.ts"
 import type { Jsx } from "./tree.ts"
 
 export type { Path }
@@ -27,6 +28,7 @@ export type Change = {
       to: unknown
     }
   | { kind: "state"; from: unknown; to: unknown }
+  | { kind: "spacing"; source: Source; from: number; to: number }
   | { kind: "loading" }
   | { kind: "error" }
   | { kind: "removed"; jsx: Jsx }

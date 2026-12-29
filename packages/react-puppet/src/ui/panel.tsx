@@ -1,22 +1,34 @@
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import {
   close,
   closeSettings,
   describe,
   openSettings,
   startPicking,
+  startSpacing,
   usePuppet,
   visibleTabs,
 } from "../store.ts"
 import { ChangesView } from "./changes-view.tsx"
 import { DetailsView } from "./details-view.tsx"
 import { HeaderButton } from "./header-button.tsx"
+import { Icon } from "./icons.tsx"
 import { SettingsView } from "./settings-view.tsx"
 import { TAB_PANEL_ID, tabId, Tabs } from "./tabs.tsx"
 import { TreeView } from "./tree-view.tsx"
 
-export function Panel() {
-  const { settings } = usePuppet()
+const SpacingPanel = lazy(() => import("./spacing/panel.tsx"))
+
+export function Panel({ root }: { root: ShadowRoot }) {
+  const { settings, spacing } = usePuppet()
+  if (spacing)
+    return (
+      <Suspense
+        fallback={<p className="tab-panel">Loading spacing inspector…</p>}
+      >
+        <SpacingPanel root={root} pinned={spacing.pinned} />
+      </Suspense>
+    )
   return settings ? <SettingsPanel /> : <ComponentPanel />
 }
 
@@ -47,6 +59,15 @@ function ComponentPanel() {
           onClick={startPicking}
         />
         <h2>{selected?.name ?? "Components"}</h2>
+        <button
+          type="button"
+          className="button spacing-button"
+          title="Inspect spacing"
+          onClick={startSpacing}
+        >
+          <Icon name="spacing" />
+          Spacing
+        </button>
         {selected && (
           <CopyButton
             key={selected.id}

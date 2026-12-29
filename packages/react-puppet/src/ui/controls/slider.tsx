@@ -36,12 +36,14 @@ export function Slider({
   label,
   name,
   value,
+  unit = "",
   range: given,
   onChange,
 }: {
   label: string
   name: string
   value: number | undefined
+  unit?: string
   /** Guessed from the value when nothing better is known. */
   range?: Range
   onChange: (value: number | undefined) => void
@@ -50,7 +52,13 @@ export function Slider({
   const [range, setRange] = useState(() => given ?? inferRange(value, name))
   if (!contains(range, value)) {
     setRange(
-      given && value ? { ...given, max: value } : inferRange(value, name)
+      given && value !== undefined
+        ? {
+            ...given,
+            min: Math.min(given.min, value),
+            max: Math.max(given.max, value),
+          }
+        : inferRange(value, name)
     )
   }
 
@@ -156,7 +164,7 @@ export function Slider({
     event.preventDefault()
   }
 
-  const text = formatNumber(value, range)
+  const text = formatNumber(value, range) + (value === undefined ? "" : unit)
   return (
     <div
       ref={track}

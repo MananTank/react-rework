@@ -38,6 +38,7 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Tab or action   | What it's for                                                        |
 | --------------- | -------------------------------------------------------------------- |
 | Tree            | Every component and element on the page, server components included  |
+| Spacing         | Finds and adjusts the CSS behind a gap or a line of text             |
 | Props and State | A control for each value, and the page follows right away            |
 | Force           | Holds a loading or error state open, or repeats a component          |
 | Changes         | Undoes changes, or saves them into your code. Shared code asks first |
@@ -45,6 +46,12 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Highlight       | In a file's tab, hovering code outlines and shows what it made       |
 | Cmd+click       | In a file's tab, opens the file that defines the component           |
 | Open in editor  | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
+
+### Inspect spacing
+
+Choose **Spacing** at the top of the panel. Hover over a gap or text, then click or tap to pin it. Drag a slider to try a new value. Click the same space again or press Escape to unpin it.
+
+**Save** in Spacing writes just your spacing edits. It updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. **Changes** shows the files and asks before changing shared code. You can also save all edits there, undo them, or use **Copy CSS** to copy the overrides.
 
 ### Saving files
 

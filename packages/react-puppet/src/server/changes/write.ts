@@ -447,7 +447,16 @@ function writeEntry(
   }
   const entry = printEntry(String(key), goal.to, quotesOf(file))
   const last = node.properties.at(-1)
-  if (!last) return [editOf(file, node, `{ ${entry} }`)]
+  if (!last) {
+    // Several controls may add different properties to the same empty style.
+    const at = node.end - 1
+    return [
+      {
+        ...editOf(file, { start: at, end: at }, ` ${entry},`),
+        adds: String(key),
+      },
+    ]
+  }
   const { indent, isFirst } = lineAt(file.source, last.start)
   const space = isFirst ? `\n${indent}` : " "
   const edit = editOf(
