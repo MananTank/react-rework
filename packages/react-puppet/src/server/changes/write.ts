@@ -12,15 +12,21 @@ import { is, unwrap } from "yuku/utils"
 import type { Path } from "../protocol.ts"
 import { writeClasses } from "./class-names.ts"
 import {
+  along,
+  ANY,
   type Code,
   type Edit,
   editOf,
+  type Goal,
   lineAt,
+  Mismatch,
   Refusal,
   refuse,
   refuseComputed,
   refuseOutdated,
   type Scene,
+  type Site,
+  spotOf,
 } from "./code.ts"
 import { keyOf, methodOf, type Origin, originOf } from "./names.ts"
 import {
@@ -45,17 +51,21 @@ import {
   textOf,
 } from "./read.ts"
 
-export type Goal = { from: unknown; to: unknown }
+const isFrom = ({ from }: Goal, value: unknown) =>
+  from === ANY || Object.is(from, value)
 
 /** Changes a prop where its value is written, however far away that is. */
-export function writeProp(
-  element: JSXElement,
+export const writeProp = (
+  site: Site,
   path: Path,
   goal: Goal,
-  scene: Scene,
   code: Code
-): Edit[] {
-  const { file } = scene
+): Edit[] =>
+  along(writeSite(site, path, goal, code), { start: { site, path, goal } })
+
+function writeSite(site: Site, path: Path, goal: Goal, code: Code): Edit[] {
+  const { file, element } = site
+  const scene: Scene = site
   const { openingElement: open } = element
   const [name, ...rest] = path
   let spread: Node | null = null
@@ -78,7 +88,10 @@ export function writeProp(
   }
   if (goal.from !== undefined || rest.length > 0) {
     if (spread) throw refuseComputed(file, spread)
-    throw refuse("Your code doesn't set this here.", file, open)
+    throw new Mismatch(
+      "Your code doesn't set this here.",
+      spotOf(file, open.start)
+    )
   }
   if (goal.to === undefined) return []
   if (name === "children") return [addText(element, goal.to, scene)]
@@ -115,10 +128,9 @@ function writeOwnProp(
 ) {
   if (path.length === 0) throw new Refusal("This is every prop at once.")
   if (!component?.jsx) {
-    throw new Refusal("This doesn't come from your code.")
+    throw new Mismatch("This doesn't come from your code.")
   }
-  const scene = code.sceneOf(component.jsx)
-  return writeProp(scene.element, path, goal, scene, code)
+  return writeProp(code.sceneOf(component.jsx), path, goal, code)
 }
 
 function addAttribute(
@@ -166,7 +178,7 @@ function writeAttribute(
   }
 
   if (Object.is(plain.value, goal.to)) return []
-  if (!Object.is(plain.value, goal.from)) throw refuseOutdated(file, attribute)
+  if (!isFrom(goal, plain.value)) throw refuseOutdated(file, attribute)
   const { attributes } = element.openingElement
   if (goal.to === undefined && !attributes.some(is.JSXSpreadAttribute)) {
     const before = attributes[attributes.indexOf(attribute) - 1]
@@ -240,8 +252,8 @@ function writeChildren(
 const expressionOf = ({ expression }: JSXExpressionContainer) =>
   expression as Expression
 
-function writeText(text: JSXText, { from, to }: Goal, { file }: Scene): Edit {
-  if (cleanText(text.value) !== from) throw refuseOutdated(file, text)
+function writeText(text: JSXText, goal: Goal, { file }: Scene): Edit {
+  if (!isFrom(goal, cleanText(text.value))) throw refuseOutdated(file, text)
   const raw = file.source.slice(text.start, text.end)
   // Line breaks around the text aren't part of it, so they stay.
   const before = raw.match(/^\s*\n\s*/)?.[0] ?? ""
@@ -249,7 +261,7 @@ function writeText(text: JSXText, { from, to }: Goal, { file }: Scene): Edit {
   return editOf(
     file,
     { start: text.start + before.length, end: text.end - after.length },
-    printText(String(to ?? ""), before, after)
+    printText(String(goal.to ?? ""), before, after)
   )
 }
 
@@ -273,6 +285,15 @@ function either(first: () => Edit[], second: () => Edit[]) {
     return first()
   } catch (error) {
     if (error instanceof Refusal) return second()
+    throw error
+  }
+}
+
+function writeIfHere(work: () => Edit[]) {
+  try {
+    return work()
+  } catch (error) {
+    if (error instanceof Mismatch) return []
     throw error
   }
 }
@@ -307,7 +328,7 @@ function write(
 
   const plain = plainValue(node, scene)
   if (plain) {
-    if (path.length > 0 || !Object.is(plain.value, goal.from)) {
+    if (path.length > 0 || !isFrom(goal, plain.value)) {
       throw refuseOutdated(file, node)
     }
     if (is.TemplateLiteral(node) && typeof goal.to === "string") {
@@ -445,7 +466,7 @@ function writeName(
   code: Code
 ): Edit[] {
   const { file } = scene
-  const { origin, path } = originOf(node, wanted, scene, code)
+  const { origin, path, binding } = originOf(node, wanted, scene, code)
   switch (origin.kind) {
     case "library":
       throw refuse(`It comes from ${origin.from}, not your code.`, file, node)
@@ -466,12 +487,19 @@ function writeName(
   const { fallback } = origin
   const isUnset =
     fallback !== null && ownValue(origin, scene, code) === undefined
-  if (!isUnset) return follow(path, goal)
-  const change = () => write(fallback, path, goal, at, code)
-  // The default is for everyone else, so this one gets a value of its own.
-  return path.length > 0
-    ? change()
-    : either(() => follow([], { from: undefined, to: goal.to }), change)
+  const change = () => {
+    if (!isUnset) return follow(path, goal)
+    const changeDefault = () => write(fallback, path, goal, at, code)
+    // The default is for everyone else, so this one gets a value of its own.
+    return path.length > 0
+      ? changeDefault()
+      : either(
+          () => follow([], { from: undefined, to: goal.to }),
+          changeDefault
+        )
+  }
+  const names = binding ? [{ node, path, binding, scene }] : []
+  return along(change(), { names })
 }
 
 type Named = Extract<Origin, { path: Path }>
@@ -502,11 +530,10 @@ function writeItem(
     node = unwrap((node.callee as { object: Expression }).object)
     at = null
   }
-  if (at !== null) return write(node, [at, ...path], goal, scene, code)
-
-  const found = keyWith(read(node, [], scene, code), path, goal.from)
-  if (found === null) throw refuseComputed(scene.file, list)
-  return write(node, [found, ...path], goal, scene, code)
+  const key = at ?? keyWith(read(node, [], scene, code), path, goal.from)
+  if (key === null) throw refuseComputed(scene.file, list)
+  const edits = write(node, [key, ...path], goal, scene, code)
+  return along(edits, { lists: [list] })
 }
 
 /** The only one of several things to have this value, so it has to be it. */
@@ -569,6 +596,14 @@ function writeTemplate(
   const { from, to } = goal
   const chunks = node.quasis.map(({ value }) => value.cooked ?? "")
   const refusal = refuseComputed(file, node)
+  if (from === ANY) {
+    return [
+      ...chunks.map((chunk, i) => editChunk(node, i, chunk, scene)),
+      ...node.expressions.flatMap((each) =>
+        writeIfHere(() => write(each, [], goal, scene, code))
+      ),
+    ]
+  }
   if (typeof from !== "string" || typeof to !== "string") throw refusal
 
   const known = node.expressions.map((each) => read(each, [], scene, code))

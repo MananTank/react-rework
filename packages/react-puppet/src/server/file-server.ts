@@ -6,7 +6,12 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { findImport } from "./find-import.ts"
-import { FileError, readProjectFile, saveProjectFile } from "./project-files.ts"
+import {
+  FileError,
+  listCode,
+  readProjectFile,
+  saveProjectFile,
+} from "./project-files.ts"
 import {
   CHANGES_PATH,
   type DiskFile,
@@ -77,6 +82,7 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
       const plan = planChanges(parsePlan(await readBody(request)), {
         read: (file) => readProjectFile(root, file),
         find: (importer, specifier) => findImport(root, importer, specifier),
+        list: () => listCode(root),
       })
       send(response, 200, plan)
     } else if (isPlan) {
@@ -147,11 +153,15 @@ function parse<T>(body: string): Partial<T> {
 }
 
 function parsePlan(body: string): PlanRequest {
-  const { changes, locked } = parse<PlanRequest>(body)
-  if (!Array.isArray(changes) || typeof locked !== "object") {
+  const { changes, locked, confirmed } = parse<PlanRequest>(body)
+  if (
+    !Array.isArray(changes) ||
+    typeof locked !== "object" ||
+    !Array.isArray(confirmed)
+  ) {
     throw new FileError(400, "Not a valid list of changes.")
   }
-  return { changes, locked }
+  return { changes, locked, confirmed }
 }
 
 function parseSave(body: string): SaveRequest {

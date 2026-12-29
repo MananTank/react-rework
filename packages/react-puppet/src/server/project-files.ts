@@ -6,6 +6,7 @@ import path from "node:path"
 import type { DiskFile, SaveRequest } from "./protocol.ts"
 
 const SOURCE_FILE = /\.(?:[mc]?[jt]sx?|css|mdx?)$/i
+const CODE_FILE = /(?<!\.d)\.[mc]?[jt]sx?$/i
 const OUTPUT_FOLDERS = new Set(["dist", "build", "out", "coverage"])
 const MAX_BYTES = 2_000_000
 
@@ -21,6 +22,9 @@ export class FileError extends Error {
 
 const versionOf = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("base64url")
+
+const isHidden = (name: string) =>
+  name.startsWith(".") || name === "node_modules" || OUTPUT_FOLDERS.has(name)
 
 /** Symlinks are followed first, since one inside the project can lead out. */
 export function resolveFile(root: string, file: string) {
@@ -40,13 +44,7 @@ export function resolveFile(root: string, file: string) {
   if (parts[0] === ".." || path.isAbsolute(parts.join(path.sep))) {
     return refuse(403, "This file is outside the project.")
   }
-  const isHidden = parts.some(
-    (part) =>
-      part.startsWith(".") ||
-      part === "node_modules" ||
-      OUTPUT_FOLDERS.has(part)
-  )
-  if (isHidden || !SOURCE_FILE.test(target)) {
+  if (parts.some(isHidden) || !SOURCE_FILE.test(target)) {
     return refuse(403, "Only the project's own source files can be edited.")
   }
   const stat = fs.statSync(target)
@@ -54,6 +52,19 @@ export function resolveFile(root: string, file: string) {
     return refuse(403, "This file is too large to edit here.")
   }
   return target
+}
+
+/** The paths of all the project's code, relative to its root. */
+export function listCode(root: string, folder = ""): string[] {
+  const entries = fs.readdirSync(path.join(root, folder), {
+    withFileTypes: true,
+  })
+  return entries.flatMap((entry) => {
+    const file = folder ? `${folder}/${entry.name}` : entry.name
+    if (isHidden(entry.name)) return []
+    if (entry.isDirectory()) return listCode(root, file)
+    return entry.isFile() && CODE_FILE.test(entry.name) ? [file] : []
+  })
 }
 
 export function readProjectFile(root: string, file: string): DiskFile {

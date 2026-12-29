@@ -68,14 +68,21 @@ export type PlanRequest = {
   changes: ChangeRequest[]
   /** Why a file can't be written to right now, by its path. */
   locked: Record<string, string>
+  /** The changes that are fine to make, whatever else they reach. */
+  confirmed: string[]
 }
 
 export type CodeSpot = { file: string; line: number; column: number }
+
+/** Other code that gets the same value, and what it's for. */
+export type Use = { name: string; place: CodeSpot }
 
 export type ChangeResult =
   /** `shift` is how many children more there are around it afterwards. */
   | { places: CodeSpot[]; shift: number }
   | { problem: string; place: CodeSpot | null }
+  /** It would change these too, so it isn't written until that's confirmed. */
+  | { uses: Use[] }
 
 export type TextEdit = { from: number; to: number; insert: string }
 

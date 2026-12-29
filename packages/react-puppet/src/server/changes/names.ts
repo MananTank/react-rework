@@ -48,9 +48,9 @@ export function originOf(
   path: Path,
   scene: Scene,
   code: Code
-): { origin: Origin; path: Path } {
+): { origin: Origin; path: Path; binding: Binding | null } {
   const local = scene.file.bindingOf(name)
-  if (!local) return { origin: { kind: "unknown" }, path }
+  if (!local) return { origin: { kind: "unknown" }, path, binding: null }
   const [member, ...rest] = path
   const found = code.declarationOf(
     local,
@@ -58,7 +58,7 @@ export function originOf(
   )
   if (!found) {
     const from = local.import?.specifier ?? "a library"
-    return { origin: { kind: "library", from }, path }
+    return { origin: { kind: "library", from }, path, binding: null }
   }
   const { binding, isMember } = found
   const { file } = binding
@@ -66,7 +66,11 @@ export function originOf(
     file === scene.file
       ? scene
       : { file, component: null, element: null, around: [] }
-  return { origin: originIn(binding, at), path: isMember ? rest : path }
+  return {
+    origin: originIn(binding, at),
+    path: isMember ? rest : path,
+    binding,
+  }
 }
 
 function originIn(binding: Binding, scene: Scene): Origin {
@@ -158,6 +162,18 @@ function listOf(fn: Callable, file: SourceFile): Expression | null {
   return /^(?:map|flatMap)$/.test(methodOf(call) ?? "")
     ? (call.callee as { object: Expression }).object
     : null
+}
+
+/** The lists that make JSX once for each of their items, from the inside out. */
+export function listsAround(element: JSXElement, file: SourceFile) {
+  const component = componentAround(element, file)
+  const lists: Expression[] = []
+  for (const node of file.ancestors(element)) {
+    if (node === component) break
+    const list = is.Function(node) && listOf(node, file)
+    if (list) lists.push(list)
+  }
+  return lists
 }
 
 /** The name of the method in `object.method()`. */

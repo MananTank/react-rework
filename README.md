@@ -40,7 +40,7 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Tree            | Every component and element on the page, server components included  |
 | Props and State | A control for each value, and the page follows right away            |
 | Force           | Holds a loading or error state open, or repeats a component          |
-| Changes         | Undoes one change or all of them, or saves them into your code       |
+| Changes         | Undoes changes, or saves them into your code. Shared code asks first |
 | View file       | Edits a component's file on the page, and saves it with Cmd+S        |
 | Highlight       | In a file's tab, hovering code outlines and shows what it made       |
 | Cmd+click       | In a file's tab, opens the file that defines the component           |

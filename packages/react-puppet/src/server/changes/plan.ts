@@ -4,15 +4,25 @@ import type {
   ChangeResult,
   Plan,
   PlanRequest,
+  Use,
 } from "../protocol.ts"
-import { type Disk, type Edit, openCode, Refusal, spotOf } from "./code.ts"
+import {
+  type Disk,
+  type Edit,
+  meet,
+  openCode,
+  Refusal,
+  type Site,
+  spotOf,
+} from "./code.ts"
 import { removal, repetition } from "./structure.ts"
+import { usesOf } from "./uses.ts"
 import { writeProp } from "./write.ts"
 
 type Kind<K extends ChangeRequest["kind"]> = ChangeRequest & { kind: K }
 
 /** An edit, and the changes it's there for. */
-type Step = Edit & {
+type Step = Omit<Edit, "route"> & {
   by: string[]
   /** The copies that get it. Null for all of them. */
   only: Kind<"prop">["only"]
@@ -22,27 +32,35 @@ const CONFLICT = "Another change is to the same code. Save again for this one."
 const UNSAFE = "Its code can't be changed safely."
 const NO_COPY = "Only a copy has this, and that copy isn't in your code."
 
+type LeftOut = {
+  problems: Map<string, Refusal>
+  /** What each one would change as well. */
+  shared: Map<string, Use[]>
+}
+
 /** Works out how to write changes into the code, without writing any yet. */
-export function planChanges(
-  { changes, locked }: PlanRequest,
-  disk: Disk
-): Plan {
-  const problems = new Map<string, Refusal>()
-  // One that breaks its file is left out, and the others get another try.
+export function planChanges(request: PlanRequest, disk: Disk): Plan {
+  const leftOut: LeftOut = { problems: new Map(), shared: new Map() }
+  const { problems, shared } = leftOut
+  const once = onceEach(disk)
+  // Some turn out to break a file or to be shared. The others get another try.
   for (;;) {
-    const pending = changes.filter(({ id }) => !problems.has(id))
-    const plan = tryPlan(pending, locked, disk, problems)
+    const changes = request.changes.filter(
+      ({ id }) => !problems.has(id) && !shared.has(id)
+    )
+    const plan = tryPlan({ ...request, changes }, once, leftOut)
     if (plan) return plan
   }
 }
 
 function tryPlan(
-  changes: ChangeRequest[],
-  locked: PlanRequest["locked"],
+  { changes, locked, confirmed }: PlanRequest,
   disk: Disk,
-  problems: Map<string, Refusal>
+  { problems, shared }: LeftOut
 ): Plan | null {
   const code = openCode(disk)
+  /** What each change does to the code, and how it got there. */
+  const made = new Map<string, Edit[]>()
   const steps = new Map<SourceFile, Step[]>()
   const shifts = new Map<string, number>()
   const stepsIn = (file: SourceFile) => {
@@ -75,7 +93,7 @@ function tryPlan(
   attempt(changes.filter(isKind("prop")), (change) => {
     const { id, jsx, path, from, to, only } = change
     const scene = code.sceneOf(jsx)
-    const edits = writeProp(scene.element, path, { from, to }, scene, code)
+    const edits = writeProp(scene, path, { from, to }, code)
     for (const edit of edits) checkLock(edit.file)
     const known = edits.map((edit) =>
       stepsIn(edit.file).find(
@@ -90,6 +108,7 @@ function tryPlan(
       if (same) same.by.push(id)
       else stepsIn(edit.file).push({ ...edit, by: [id], only })
     }
+    made.set(id, edits)
   })
 
   // Inside out, so a copy has the copies inside of it.
@@ -108,7 +127,7 @@ function tryPlan(
     )
     const isIn = ({ only }: Step, copy: number) =>
       only?.repeat === id ? only.copies.includes(copy) : copy === 0 || !only
-    const toStep = (span: Omit<Edit, "file">): Step => ({
+    const toStep = (span: Omit<Edit, "file" | "route">): Step => ({
       ...span,
       file,
       by: [id],
@@ -144,6 +163,7 @@ function tryPlan(
       },
     ])
     shifts.set(id, shift)
+    made.set(id, [wholeOf(scene)])
   })
 
   const orphans = changes.filter(
@@ -164,6 +184,7 @@ function tryPlan(
     checkLock(file)
     const { span, shift } = removal(scene)
     shifts.set(id, shift)
+    made.set(id, [wholeOf(scene)])
     const own = stepsIn(file)
     // Several of them can share the one piece of code.
     const same = own.find((step) => isSame(step, { ...span, file }))
@@ -177,6 +198,32 @@ function tryPlan(
     )
     steps.set(file, [...kept, { ...span, file, by: [id], only: null }])
   })
+
+  const reach = new Map<string, Use[]>()
+  for (const change of changes) {
+    const { id } = change
+    const edits = made.get(id)
+    if (!edits || problems.has(id)) continue
+    const copied = isKind("prop")(change) && made.get(change.only?.repeat ?? "")
+    // It's in the code of the copies, which are only new.
+    if (copied && edits.every((edit) => meet(edit, copied[0]))) continue
+    // The same edit can be there for several of them.
+    const together = [...made].filter(([, others]) =>
+      others.some((other) => edits.some((edit) => isSame(other, edit)))
+    )
+    if (together.some(([id]) => confirmed.includes(id))) continue
+    const all = together.flatMap(([, others]) => others)
+    const uses = usesOf(edits, all, code)
+    if (uses.length > 0) reach.set(id, uses)
+  }
+  if (reach.size > 0) {
+    for (const [id, uses] of reach) shared.set(id, uses)
+    // Nothing is in their way anymore.
+    for (const [id, { message }] of problems) {
+      if (message === CONFLICT) problems.delete(id)
+    }
+    return null
+  }
 
   const files: Plan["files"] = {}
   const results: Record<string, ChangeResult> = {}
@@ -204,16 +251,45 @@ function tryPlan(
   for (const [id, { message, place }] of problems) {
     results[id] = { problem: message, place }
   }
+  for (const [id, uses] of shared) results[id] = { uses }
   return { results, files }
 }
 
-/** Whether both are for the same code. Two can add at the same spot. */
-const meet = (a: Edit, b: Edit) =>
-  a.file === b.file &&
-  ((a.start < b.end && b.start < a.end) ||
-    (a.start === b.start && a.adds !== undefined && a.adds === b.adds))
+/** Reads everything once, however many tries it takes. */
+function onceEach({ read, find, list }: Disk): Disk {
+  const reads = new Map<string, ReturnType<Disk["read"]>>()
+  const finds = new Map<string, string | null>()
+  let files: string[] | null = null
+  return {
+    read(file) {
+      const found = reads.get(file) ?? read(file)
+      reads.set(file, found)
+      return found
+    },
+    find(importer, specifier) {
+      const key = JSON.stringify([importer, specifier])
+      const known = finds.get(key)
+      if (known !== undefined) return known
+      const found = find(importer, specifier)
+      finds.set(key, found)
+      return found
+    },
+    list: () => (files ??= list()),
+  }
+}
 
-const isSame = (a: Edit, b: Edit) =>
+/** Stands for JSX as a whole, for what isn't about one of its props. */
+const wholeOf = (site: Site): Edit => ({
+  file: site.file,
+  start: site.element.start,
+  end: site.element.end,
+  text: "",
+  route: { names: [], lists: [], start: { site, path: [], goal: null } },
+})
+
+type Span = Omit<Edit, "route">
+
+const isSame = (a: Span, b: Span) =>
   a.file === b.file &&
   a.start === b.start &&
   a.end === b.end &&
@@ -232,7 +308,7 @@ const inOrder = <T extends { start: number; end: number }>(edits: T[]) =>
 
 function apply(
   source: string,
-  edits: Omit<Edit, "file">[],
+  edits: Omit<Edit, "file" | "route">[],
   { start, end } = { start: 0, end: source.length }
 ) {
   let [text, at] = ["", start]

@@ -5,6 +5,7 @@ import type {
   CodeSpot,
   DiskFile,
   Plan,
+  Use,
 } from "../server/protocol.ts"
 import { DiskError, planOnDisk, readFromDisk, saveToDisk } from "./disk.ts"
 import { lockedFiles, messageOf, rewriteFile } from "./file-session.ts"
@@ -22,18 +23,29 @@ import { addSources, type Trace } from "./traces.ts"
 import type { Tree } from "./tree.ts"
 
 /** `place` is the code that a change went to, or that it couldn't go to. */
-export type Outcome = { problem: string | null; place: CodeSpot | null }
+export type Outcome =
+  | { kind: "saved"; place: CodeSpot | null }
+  | { kind: "failed"; problem: string; place: CodeSpot | null }
+  /** It waits, since it would change these as well. */
+  | { kind: "shared"; uses: Use[] }
 
 type Task = {
   change: ChangeOf<"prop" | "removed" | "instances">
   usage: Usage
 }
 
-/** Writes changes into the code, and tells for each one how that went. */
-export async function saveChanges(changes: Change[], tree: Tree) {
+/**
+ * Writes changes into the code, and tells for each one how that went. Only the
+ * confirmed one may change something else as well.
+ */
+export async function saveChanges(
+  changes: Change[],
+  tree: Tree,
+  confirmed: Change | null
+) {
   const outcomes = new Map<Change, Outcome>()
   const fail = (change: Change, problem: string) =>
-    outcomes.set(change, { problem, place: null })
+    outcomes.set(change, { kind: "failed", problem, place: null })
 
   const tasks: Task[] = []
   for (const change of changes) {
@@ -58,13 +70,21 @@ export async function saveChanges(changes: Change[], tree: Tree) {
     })
     if (requests.length === 0) return outcomes
 
-    const plan = await planOnDisk({ changes: requests, locked: lockedFiles() })
+    const plan = await planOnDisk({
+      changes: requests,
+      locked: lockedFiles(),
+      confirmed: confirmed ? [confirmed.id] : [],
+    })
     const failures = await writeFiles(plan)
     for (const { change } of tasks) {
       const result = plan.results[change.id]
       if (!result || outcomes.has(change)) continue
       if ("problem" in result) {
-        outcomes.set(change, result)
+        outcomes.set(change, { kind: "failed", ...result })
+        continue
+      }
+      if ("uses" in result) {
+        outcomes.set(change, { kind: "shared", ...result })
         continue
       }
       const { places, shift } = result
@@ -73,7 +93,7 @@ export async function saveChanges(changes: Change[], tree: Tree) {
         fail(change, failure)
         continue
       }
-      outcomes.set(change, { problem: null, place: places[0] ?? null })
+      outcomes.set(change, { kind: "saved", place: places[0] ?? null })
       if (change.kind === "prop") settleProp(change)
       else settleStructure(change, shift)
     }

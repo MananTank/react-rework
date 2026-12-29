@@ -663,6 +663,15 @@ button {
   text-underline-offset: 2px;
 }
 
+.change-text .button {
+  margin-bottom: 8px;
+  color: var(--text);
+}
+
+.change-actions + .change {
+  margin-top: 8px;
+}
+
 .change b {
   color: var(--text);
   font-weight: 500;

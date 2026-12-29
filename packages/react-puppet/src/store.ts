@@ -422,11 +422,14 @@ export const undoEverything = () => {
 
 let saving: Promise<void> | null = null
 
-/** Writes the changes into the code. Those it can't write stay, with a reason. */
-export const saveChanges = () =>
-  (saving ??= save().finally(() => (saving = null)))
+/**
+ * Writes the changes into the code. Those it can't write stay, with a reason.
+ * One that would change more than itself waits until it's the confirmed one.
+ */
+export const saveChanges = (confirmed: Change | null = null) =>
+  (saving ??= save(confirmed).finally(() => (saving = null)))
 
-async function save() {
+async function save(confirmed: Change | null) {
   const { tree } = state
   if (!tree) return
   const [engine, sources] = await Promise.all([
@@ -434,8 +437,12 @@ async function save() {
     findSources(tree),
   ])
   setSources(sources)
-  const outcomes = await engine.saveChanges(allChanges(), tree)
-  update({ changes: allChanges(), outcomes })
+  const saved = [...state.outcomes].filter(([, { kind }]) => kind === "saved")
+  const outcomes = await engine.saveChanges(allChanges(), tree, confirmed)
+  update({
+    changes: allChanges(),
+    outcomes: new Map([...(confirmed ? saved : []), ...outcomes]),
+  })
 }
 
 /** Each file has one tab, which jumps to the new line if it's already open. */

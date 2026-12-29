@@ -2,17 +2,22 @@ import type { CallExpression, Node } from "yuku"
 import { is, unwrap } from "yuku/utils"
 import type { Path } from "../protocol.ts"
 import {
+  along,
+  ANY,
   type Code,
   type Edit,
   editOf,
+  type Goal,
   refuse,
   refuseComputed,
+  refuseOutdated,
+  type Route,
   type Scene,
 } from "./code.ts"
 import { keyOf, methodOf, originOf } from "./names.ts"
 import { fitsIn, printChunk, printValue, quotesOf } from "./print.ts"
 import { isKnown, isTruthy, read, staysLeft } from "./read.ts"
-import { type Goal, writeProp } from "./write.ts"
+import { writeProp } from "./write.ts"
 
 /** A piece of code with class names in it. */
 type Piece = { node: Node; text: string; write: (text: string) => Edit }
@@ -23,6 +28,13 @@ type Opening = { add: (classes: string) => Edit[] }
 type Found = Piece | Opening
 
 const isPiece = (found: Found): found is Piece => "text" in found
+
+const foundAlong = (found: Found[], route: Partial<Route>): Found[] =>
+  found.map((each) =>
+    isPiece(each)
+      ? { ...each, write: (text) => along([each.write(text)], route)[0] }
+      : { add: (classes) => along(each.add(classes), route) }
+  )
 
 /** These put all the class names they're given into one string. */
 const JOINERS = /^(?:cn|cx|clsx|classnames|classNames|twMerge|twJoin)$/
@@ -40,9 +52,13 @@ export function writeClasses(
   code: Code
 ): Edit[] {
   const { file } = scene
-  if (!isText(from) || !isText(to)) throw refuseComputed(file, expression)
   const found = collect(expression, [], scene, code)
   const pieces = found.filter(isPiece)
+  if (from === ANY) {
+    if (pieces.length === 0) throw refuseOutdated(file, expression)
+    return pieces.map(({ text, write }) => write(text))
+  }
+  if (!isText(from) || !isText(to)) throw refuseComputed(file, expression)
   const opening = found.find((each): each is Opening => !isPiece(each))
 
   const before = wordsIn(from ?? "")
@@ -239,19 +255,18 @@ function collectName(
   scene: Scene,
   code: Code
 ): Found[] {
-  const { origin, path } = originOf(node, wanted, scene, code)
+  const { origin, path, binding } = originOf(node, wanted, scene, code)
+  const names = binding ? [{ node, path, binding, scene }] : []
   if (origin.kind === "value") {
-    return collect(origin.node, [...origin.path, ...path], origin.scene, code)
+    const full = [...origin.path, ...path]
+    return foundAlong(collect(origin.node, full, origin.scene, code), { names })
   }
   if (origin.kind === "item") {
-    return origin.index === null
-      ? []
-      : collect(
-          origin.list,
-          [origin.index, ...origin.path, ...path],
-          origin.scene,
-          code
-        )
+    if (origin.index === null) return []
+    const { list } = origin
+    const full = [origin.index, ...origin.path, ...path]
+    const found = collect(list, full, origin.scene, code)
+    return foundAlong(found, { names, lists: [list] })
   }
   const [name, ...rest] =
     origin.kind === "prop" ? [...origin.path, ...path] : []
@@ -266,17 +281,13 @@ function collectName(
   if (is.JSXAttribute(attribute) && attribute.value) {
     const { value } = attribute
     const inside = is.JSXExpressionContainer(value) ? value.expression : value
-    return collect(inside, [], usage, code)
+    const goal = { from: ANY, to: "" }
+    const start = { site: usage, path: [name], goal }
+    return foundAlong(collect(inside, [], usage, code), { names, start })
   }
   const add = (classes: string) =>
-    writeProp(
-      usage.element,
-      [name],
-      { from: undefined, to: classes },
-      usage,
-      code
-    )
-  return [{ add }]
+    writeProp(usage, [name], { from: undefined, to: classes }, code)
+  return foundAlong([{ add }], { names })
 }
 
 function collectCall(node: CallExpression, scene: Scene, code: Code): Found[] {
@@ -291,16 +302,19 @@ function collectCall(node: CallExpression, scene: Scene, code: Code): Found[] {
   if (JOINERS.test(callee.name)) {
     return node.arguments.flatMap((each) => collect(each, [], scene, code))
   }
-  const { origin } = originOf(callee, [], scene, code)
+  const { origin, binding } = originOf(callee, [], scene, code)
   if (origin.kind !== "value") return []
   const made = unwrap(origin.node) as Node
   const isVariants =
     is.CallExpression(made) &&
     is.Identifier(made.callee) &&
     made.callee.name === "cva"
-  return isVariants
-    ? collectVariants(made, node.arguments[0], origin.scene, scene, code)
-    : []
+  if (!isVariants) return []
+  const names = binding ? [{ node: callee, path: [], binding, scene }] : []
+  return foundAlong(
+    collectVariants(made, node.arguments[0], origin.scene, scene, code),
+    { names }
+  )
 }
 
 /** `cva(base, { variants, compoundVariants, defaultVariants })` */
@@ -324,11 +338,15 @@ function collectVariants(
         : own
     }
     const variants = read(config, ["variants"], scene, code)
-    for (const name of Object.keys(Object(variants))) {
+    for (const [name, options] of Object.entries(Object(variants))) {
       const option = choice(name)
-      if (!isKnown(option) || option === null || option === undefined) continue
-      const path = ["variants", name, String(option)]
-      found.push(...collect(config, path, scene, code))
+      if (option === null || option === undefined) continue
+      const possible = isKnown(option)
+        ? [String(option)]
+        : Object.keys(Object(options))
+      for (const each of possible) {
+        found.push(...collect(config, ["variants", name, each], scene, code))
+      }
     }
     const compounds = read(config, ["compoundVariants"], scene, code)
     for (const [i, compound] of Object.entries(Object(compounds))) {
