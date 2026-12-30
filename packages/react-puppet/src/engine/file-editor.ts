@@ -52,7 +52,6 @@ const theme = EditorView.theme(
     ".cm-scroller": {
       font: '12px/18px ui-monospace, "SF Mono", Menlo, monospace',
       overscrollBehavior: "contain",
-      scrollbarWidth: "thin",
     },
     ".cm-content": { padding: "8px 0", caretColor: "#ffffff" },
     ".cm-line": { padding: "0 16px 0 8px" },

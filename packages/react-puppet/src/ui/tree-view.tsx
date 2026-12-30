@@ -61,16 +61,12 @@ export function TreeView() {
   const selectedId = selected?.id
   const showNeighbors = !!spacing
   useEffect(() => {
-    const viewport = list.current?.parentElement
-    const row = list.current?.querySelector("[aria-selected=true]")
+    const viewport = list.current
+    const row = viewport?.querySelector("[aria-selected=true]")
     if (!viewport || !row) return
-    if (!showNeighbors) {
-      row.scrollIntoView({ block: "nearest" })
-      return
-    }
-    // The lower panel can change how many rows fit as the window moves.
+    // Unfolding the tree or a smaller window changes how many rows fit.
     const observer = new ResizeObserver(() =>
-      row.scrollIntoView({ block: "center" })
+      row.scrollIntoView({ block: showNeighbors ? "center" : "nearest" })
     )
     observer.observe(viewport)
     return () => observer.disconnect()

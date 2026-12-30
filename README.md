@@ -35,25 +35,27 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 
 ## What it does
 
-| Tab or action   | What it's for                                                        |
-| --------------- | -------------------------------------------------------------------- |
-| Tree            | Every component and element on the page, server components included  |
-| Spacing         | Finds and adjusts gaps, margins, padding and spacers                 |
-| Props and State | A control for each value, and the page follows right away            |
-| Force           | Holds a loading or error state open, or repeats a component          |
-| Changes         | Undo edits, save them to your code, or use Copy Prompt               |
-| View file       | Edits a component's file on the page, and saves it with Cmd+S        |
-| Highlight       | In a file's tab, hovering code outlines and shows what it made       |
-| Cmd+click       | In a file's tab, opens the file that defines the component           |
-| Open in editor  | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
+| Section or action | What it's for                                                        |
+| ----------------- | -------------------------------------------------------------------- |
+| Tree              | Every component and element on the page, server components included  |
+| Spacing           | Finds and adjusts gaps, margins, padding and spacers                 |
+| Props and State   | A control for each value, and the page follows right away            |
+| Force             | Holds a loading or error state open, or repeats a component          |
+| Changes           | Undo edits, save them to your code, or use Copy Prompt               |
+| View file         | Edits a component's file on the page, and saves it with Cmd+S        |
+| Highlight         | In a file's tab, hovering code outlines and shows what it made       |
+| Cmd+click         | In a file's tab, opens the file that defines the component           |
+| Open in editor    | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
+
+The panel has two levels. **Tree** and **Changes** are about the whole page. The header names the element you selected, and between those two are its own **Spacing**, **Props**, **State** and **Force** sections. Click a title to fold its section.
 
 ### Inspect spacing
 
-Use the **crosshair** to pick an element or a space. Click or tap a striped area to select the element responsible for the space in the tree. Drag a slider in the **Spacing** panel below the tree to try a new value. Click the same space again or press Escape to dismiss the panel.
+Use the **crosshair** to pick an element or a space. Click or tap a striped area to select the element responsible for the space in the tree. Drag a slider in the element's **Spacing** section to try a new value. Click the same space again or press Escape to dismiss it.
 
-Lighter stripes mark other spaces affected by the same edit. For example, changing the padding of one button in a list updates every button made by that JSX. The panel shows the instance count. One undo restores the whole group.
+Lighter stripes mark other spaces affected by the same edit. For example, changing the padding of one button in a list updates every button made by that JSX. **Changes** shows how many. One undo restores the whole group.
 
-**Save** in Spacing writes just your spacing edits. It updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. **Changes** asks for confirmation if the edit also reaches code outside the preview. You can also save all edits there, undo them, or use **Copy CSS** to copy the overrides.
+Save, undo or copy your edits in **Changes**. **Save** updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. It asks for confirmation if a spacing edit also reaches code outside the preview. **Copy CSS** copies the overrides.
 
 ### Saving files
 

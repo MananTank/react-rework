@@ -13,10 +13,16 @@ export const TREE = "tree"
 export const CODE = "code"
 export type WindowId = typeof TREE | typeof CODE
 
-/** Fixed, or the tabs would move under the pointer when their content does. */
-export const SIZES: Record<WindowId, { width: number; height: number }> = {
-  tree: { width: 340, height: 480 },
-  code: { width: 640, height: 480 },
+/**
+ * The tree's window is only as high as its sections, up to `height`. However
+ * low a window is dropped, `minHeight` of it stays usable.
+ */
+export const SIZES: Record<
+  WindowId,
+  { width: number; height: number; minHeight: number }
+> = {
+  tree: { width: 340, height: 720, minHeight: 360 },
+  code: { width: 640, height: 480, minHeight: 240 },
 }
 const KEYS: Record<WindowId, { dock: string; point: string }> = {
   tree: { dock: "react-puppet:dock", point: "react-puppet:panel" },

@@ -25,7 +25,7 @@ export function SettingsView() {
   }, [])
 
   return (
-    <div ref={view} className="tab-panel">
+    <div ref={view} className="settings">
       <p className="setting-hint">
         {settings?.pending
           ? "Choose an editor and the file opens in it."

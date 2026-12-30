@@ -52,14 +52,20 @@ import {
 } from "./ui/placement.ts"
 import { reveal } from "./ui/reveal.ts"
 
-const TABS = ["Tree", "Props", "State", "Force", "Changes"] as const
-export type Tab = (typeof TABS)[number]
+/** Tree and Changes are about the page, the others about one element. */
+export type SectionName =
+  | "Tree"
+  | "Spacing"
+  | "Props"
+  | "State"
+  | "Force"
+  | "Changes"
 
 export type OpenFile = { location: SourceLocation; session: FileSession }
 
 type State = {
-  /** The tab last chosen, which may have nothing to show right now. */
-  tab: Tab
+  /** Kept by name, so browsing the tree leaves them as they are. */
+  folded: ReadonlySet<SectionName>
   isPicking: boolean
   /** Present when the selected node was picked through its spacing. */
   spacing: Reading | null
@@ -77,7 +83,7 @@ type State = {
   outcomes: ReadonlyMap<Change, Outcome>
   /** A preset's key, or the link of a custom editor. */
   editor: string | null
-  /** Shown in place of the tabs. `pending` opens once an editor is chosen. */
+  /** Shown in place of the sections. `pending` opens once an editor is chosen. */
   settings: { pending: SourceLocation | null } | null
   /** The tabs of the code window, which keeps them while it's minimized. */
   files: OpenFile[]
@@ -93,10 +99,23 @@ type State = {
 
 const NONE: State["outcomes"] = new Map()
 
+const FOLDED_KEY = "react-puppet:folded"
+
+function readFolded(): State["folded"] {
+  try {
+    const names = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "")
+    if (Array.isArray(names)) return new Set(names)
+  } catch {
+    // Nothing was folded yet, or it's someone else's value under the same key.
+  }
+  // Its title says how many there are, which is enough while you edit.
+  return new Set(["Changes"])
+}
+
 const treeSpot = treePlacement()
 
 let state: State = {
-  tab: "Tree",
+  folded: readFolded(),
   isPicking: false,
   spacing: null,
   isOpen: false,
@@ -342,41 +361,21 @@ export function editSpacing(source: Source, value: number | null) {
   if (node && node !== selected) void select(node)
 }
 
-export function resetSpacing() {
-  spacingEdits.reset()
-  update({ changes: allChanges(), spacing: null })
+export function toggleSection(name: SectionName) {
+  const isFolded = !state.folded.has(name)
+  fold(name, isFolded)
+  // Results of a save were read by then.
+  if (name === "Changes" && isFolded) update({ outcomes: NONE })
 }
 
-/** Leaves out empty tabs, and falls back to the tree when yours is one. */
-export function visibleTabs({
-  tab,
-  details,
-  isSettled,
-  changes,
-  outcomes,
-}: State) {
-  const hasContent: Record<Tab, boolean> = {
-    Tree: true,
-    Props: !!details?.props.length,
-    State: !!details?.states.length,
-    Force:
-      !!details?.loading.set || !!details?.error.set || !!details?.instances,
-    Changes: changes.length > 0 || outcomes.size > 0,
-  }
-  const tabs = TABS.filter(
-    // Its content may be a moment away, so don't jump to the tree and back.
-    (name) => hasContent[name] || (name === tab && details && !isSettled)
-  )
-  return { tabs, active: tabs.includes(tab) ? tab : "Tree" }
+function fold(name: SectionName, isFolded: boolean) {
+  if (state.folded.has(name) === isFolded) return
+  const folded = new Set(state.folded)
+  if (isFolded) folded.add(name)
+  else folded.delete(name)
+  localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]))
+  update({ folded })
 }
-
-export const showTab = (tab: Tab) =>
-  update({
-    tab,
-    hovered: [],
-    outcomes: NONE,
-    spacing: tab === "Changes" ? null : state.spacing,
-  })
 
 export const stopPicking = () => update({ isPicking: false, hovered: [] })
 
@@ -403,8 +402,9 @@ export async function pickElement(element: Element, space: Space | null) {
     isOpen: true,
     hovered: [],
     spacing: picked && readSpacing(picked),
-    ...(space && { tab: "Tree", outcomes: NONE }),
+    outcomes: NONE,
   })
+  if (picked) fold("Spacing", false)
   await select(node)
 }
 
@@ -458,10 +458,8 @@ async function select(node: TreeNode) {
   }
 }
 
-/** Settles on the tree, or a choice with props could switch the tab mid-browse. */
 export function selectInTree(node: TreeNode) {
   update({
-    tab: "Tree",
     outcomes: NONE,
     spacing: node === state.selected ? state.spacing : null,
   })
@@ -515,12 +513,14 @@ export function undoChange(change: Change) {
   change.undo()
   // Inline styles don't trigger a React commit to refresh the list.
   if (change.kind === "spacing") update({ changes: allChanges() })
+  if (state.spacing) refreshSpacing(state.spacing.space, false)
 }
 
 export const undoEverything = () => {
   spacingEdits.reset()
   for (const change of [...getChanges(), ...structureChanges()]) change.undo()
   update({ changes: allChanges(), outcomes: NONE })
+  if (state.spacing) refreshSpacing(state.spacing.space, false)
 }
 
 let saving: Promise<void> | null = null
@@ -529,30 +529,21 @@ let saving: Promise<void> | null = null
  * Writes the changes into the code. Those it can't write stay, with a reason.
  * One that would change more than itself waits until it's the confirmed one.
  */
-export const saveChanges = (
-  confirmed: Change | null = null,
-  spacingOnly = confirmed?.kind === "spacing"
-) => (saving ??= save(confirmed, spacingOnly).finally(() => (saving = null)))
+export const saveChanges = (confirmed: Change | null = null) =>
+  (saving ??= save(confirmed).finally(() => (saving = null)))
 
-/** Show the regular results and confirmation UI without saving unrelated edits. */
-export function saveSpacing() {
-  update({ spacing: null, tab: "Changes", outcomes: NONE })
-  void saveChanges(null, true)
-}
-
-async function save(confirmed: Change | null, spacingOnly: boolean) {
+async function save(confirmed: Change | null) {
   const { tree } = state
   if (!tree) return
+  // Its values are about to be the code's own, so what was measured is old.
+  dismissSpacing()
   const [engine, sources] = await Promise.all([
     import("./engine/save-changes.ts"),
     findSources(tree),
   ])
   setSources(sources)
   const saved = [...state.outcomes].filter(([, { kind }]) => kind === "saved")
-  const pending = allChanges().filter(
-    (change) => !spacingOnly || change.kind === "spacing"
-  )
-  const outcomes = await engine.saveChanges(pending, tree, confirmed)
+  const outcomes = await engine.saveChanges(allChanges(), tree, confirmed)
   update({
     changes: allChanges(),
     outcomes: new Map([...(confirmed ? saved : []), ...outcomes]),

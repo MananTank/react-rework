@@ -17,7 +17,7 @@ export function Shell() {
     <>
       <Surface
         id={TREE}
-        label="Component tree"
+        label="React Puppet"
         icon={isPicking ? "pick" : "tree"}
         buttonLabel={isPicking ? "Stop picking (Esc)" : "Open component tree"}
         isActive={isPicking}

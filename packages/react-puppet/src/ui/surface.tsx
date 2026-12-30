@@ -3,7 +3,7 @@ import { bringToFront, moveWindow, usePuppet } from "../store.ts"
 import { DockButton } from "./dock-button.tsx"
 import { FloatingWindow } from "./floating-window.tsx"
 import type { Icon } from "./icons.tsx"
-import { TREE, type WindowId } from "./placement.ts"
+import type { WindowId } from "./placement.ts"
 
 /** A round button that grows into a window and back. */
 export function Surface({
@@ -32,7 +32,7 @@ export function Surface({
   onPress: () => void
   children: ReactNode
 }) {
-  const { front, placements, spacing, settings } = usePuppet()
+  const { front, placements } = usePuppet()
   const placement = placements[id]
   const [isWindowShown, setIsWindowShown] = useState(isExpanded)
   if (isExpanded && !isWindowShown) setIsWindowShown(true)
@@ -67,7 +67,6 @@ export function Surface({
       isInFront={front === id}
       isExpanded={isExpanded}
       placement={placement}
-      minHeight={id === TREE && spacing && !settings ? 380 : 240}
       hasFocus={hasFocus}
       // The button follows, so the window shrinks toward a spot nearby.
       onMove={(point, dock) => moveWindow(id, { dock, point })}

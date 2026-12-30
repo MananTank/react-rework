@@ -44,7 +44,6 @@ export function FloatingWindow({
   isInFront,
   isExpanded,
   placement,
-  minHeight,
   hasFocus,
   onMove,
   onCollapsed,
@@ -61,8 +60,6 @@ export function FloatingWindow({
   isInFront: boolean
   isExpanded: boolean
   placement: Placement
-  /** However low it's dropped, this much of the window stays usable. */
-  minHeight: number
   hasFocus: boolean
   /** `dock` puts the button near the window's closest top corner. */
   onMove: (point: Point, dock: Dock) => void
@@ -76,6 +73,7 @@ export function FloatingWindow({
   const morph = useRef<Animation[]>([])
   const drag = useRef<Drag | null>(null)
   const hadFocus = useRef(false)
+  const { minHeight } = SIZES[id]
 
   const finishMorph = useEffectEvent((el: HTMLElement) => {
     if (!isExpanded) {
@@ -159,7 +157,7 @@ export function FloatingWindow({
       aria-label={label}
       tabIndex={-1}
       style={{
-        ...windowStyle(id, placement, minHeight),
+        ...windowStyle(id, placement),
         zIndex: BASE_LEVEL + Number(isInFront),
       }}
       // Taking focus would close whatever the page has open.
@@ -188,17 +186,12 @@ export function FloatingWindow({
   )
 }
 
-function windowStyle(
-  id: WindowId,
-  { dock, point }: Placement,
-  minHeight: number
-): CSSProperties {
-  const { width, height } = SIZES[id]
+function windowStyle(id: WindowId, { dock, point }: Placement): CSSProperties {
+  const { width, height, minHeight } = SIZES[id]
   const top = `clamp(${EDGE}px, ${point?.y ?? 0}px, max(${EDGE}px, 100dvh - ${minHeight + EDGE}px))`
   const size = {
-    maxHeight: "var(--panel-limit)",
     "--panel-width": `min(${width}px, 100vw - ${CORNER * 2}px)`,
-    "--panel-height": `${height}px`,
+    "--panel-size": `${height}px`,
     "--panel-limit": point
       ? `calc(100dvh - ${EDGE}px - ${top})`
       : `calc(100dvh - ${CORNER * 2}px)`,
@@ -207,7 +200,12 @@ function windowStyle(
     return {
       ...size,
       [dock.x < 0.5 ? "left" : "right"]: CORNER,
-      [dock.y < 0.5 ? "top" : "bottom"]: CORNER,
+      // Held by its top at the bottom too, so folding a section doesn't move
+      // the title that was just clicked.
+      top:
+        dock.y < 0.5
+          ? CORNER
+          : `max(${CORNER}px, 100dvh - ${CORNER}px - var(--panel-height))`,
     }
   }
   // In CSS, so a smaller window pushes it back in by itself.

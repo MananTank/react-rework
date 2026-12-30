@@ -1,8 +1,7 @@
-import { useLayoutEffect, useRef } from "react"
+import { type KeyboardEvent, useLayoutEffect, useRef } from "react"
 import { useFile } from "../engine/file-session.ts"
 import { type OpenFile, showFile, usePuppet } from "../store.ts"
 import { Icon } from "./icons.tsx"
-import { stepThroughTabs } from "./tabs.tsx"
 
 export const CODE_PANEL_ID = "code-panel"
 export const ACTIVE_FILE_TAB_ID = "active-file-tab"
@@ -55,6 +54,29 @@ export function FileTabs({
       ))}
     </div>
   )
+}
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 }
+
+/** Arrows, Home and End move through the tabs. */
+function stepThroughTabs(
+  event: KeyboardEvent<HTMLElement>,
+  tabs: string[],
+  active: string,
+  show: (tab: string) => void
+) {
+  const last = tabs.length - 1
+  const step = STEPS[event.key]
+  let index = tabs.indexOf(active)
+  if (step) index = (index + step + tabs.length) % tabs.length
+  else if (event.key === "Home") index = 0
+  else if (event.key === "End") index = last
+  else return
+  event.preventDefault()
+  event.currentTarget
+    .querySelectorAll<HTMLElement>("[role=tab]")
+    [index]?.focus()
+  show(tabs[index])
 }
 
 function FileTab({

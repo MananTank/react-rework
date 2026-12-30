@@ -8,6 +8,7 @@ export const controlStyles = /* css */ `
   --row-hover: rgb(255 255 255 / 0.1);
   --row-active: rgb(255 255 255 / 0.11);
   --row-strong: rgb(255 255 255 / 0.15);
+  --scroll-active: rgb(255 255 255 / 0.28);
   --row-line: color-mix(in srgb, #ffffff1b 45%, transparent);
   --label: rgb(255 255 255 / 0.7);
   --value: #f7f7f7;
@@ -295,8 +296,6 @@ export const controlStyles = /* css */ `
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
   color: var(--label);
   opacity: 0;
-  scrollbar-color: var(--row-strong) transparent;
-  scrollbar-width: thin;
   transition:
     opacity 150ms ease-out,
     overlay 150ms allow-discrete,
@@ -357,7 +356,6 @@ export const controlStyles = /* css */ `
   field-sizing: content;
   font: inherit;
   line-height: 18px;
-  scrollbar-width: thin;
   text-align: end;
 }
 

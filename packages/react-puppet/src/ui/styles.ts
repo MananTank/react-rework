@@ -25,6 +25,53 @@ export const styles = /* css */ `
   display: none !important;
 }
 
+/* A 4px thumb, with 2px of clear space around it. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: var(--row-strong) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-active);
+}
+
+/* Firefox. Elsewhere, these would turn off the ones above. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--row-strong) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+/* Runs only while there's something to scroll, so the padding next to the
+   scrollbar can make room for it and the contents keep their margin. */
+@keyframes scrolls {
+  from,
+  to {
+    --scrollbar: 8px;
+  }
+}
+
+.tree,
+.details-sections,
+.settings,
+.section[data-section="Changes"] .section-content {
+  animation: scrolls linear;
+  animation-timeline: scroll(self);
+}
+
 .picker {
   position: fixed;
   inset: 0;
@@ -80,14 +127,15 @@ export const styles = /* css */ `
   display: flex;
   width: var(--panel-width);
   height: var(--panel-height);
+  max-height: var(--panel-limit);
   overflow: hidden;
   border-radius: 14px;
   background: var(--surface);
-  box-shadow: var(--panel-shadow);
-  --panel-shadow:
+  box-shadow:
     0 0 0 1px var(--line),
     0 1px 2px oklch(0 0 0 / 0.2),
     0 12px 32px oklch(0 0 0 / 0.28);
+  --panel-height: var(--panel-size);
   color: var(--text);
   font: 13px/18px system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -97,8 +145,21 @@ export const styles = /* css */ `
   outline: none;
 }
 
-.panel-body,
-.panel-main {
+/* As high as its sections. The limit is also what they divide up. */
+.panel[data-window="tree"] {
+  --panel-space: min(var(--panel-height), var(--panel-limit));
+  height: auto;
+  max-height: var(--panel-space);
+}
+
+/* On a phone, some of the page stays in view above it. */
+@media (max-width: 640px) {
+  .panel[data-window="tree"] {
+    --panel-height: min(var(--panel-size), 60dvh);
+  }
+}
+
+.panel-body {
   display: flex;
   min-height: 0;
   flex: 1;
@@ -166,28 +227,136 @@ h2 {
   white-space: nowrap;
 }
 
-.tabs {
-  display: flex;
+/* Sections */
+
+.section {
   flex: none;
-  gap: 2px;
-  padding: 0 6px 6px;
-  border-bottom: 1px solid var(--line);
 }
 
-.tabs button {
+.details,
+.section + .section,
+.section[data-section="Changes"] {
+  border-top: 1px solid var(--line);
+}
+
+.section-header {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: 8px;
+  gap: 4px;
+  height: 36px;
+  padding-inline: 14px calc(12px - var(--scrollbar, 0px));
   color: var(--label);
-  font-weight: 500;
+  user-select: none;
 }
 
-.tabs button[aria-selected="true"] {
-  background: var(--row-active);
-  color: var(--value);
+.section-header h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.section-header > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.section:not([data-open]) > .section-header > svg {
+  rotate: -90deg;
+}
+
+.section-toggle {
+  display: flex;
+  gap: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
+/* The whole header folds it. */
+.section-toggle::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.section-toggle:focus-visible {
+  outline: none;
+}
+
+.section-toggle:focus-visible::after {
+  border-radius: 8px;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Above the header's own hit area. */
+.section-header > .icon-button {
+  position: relative;
+  z-index: 1;
+}
+
+.section-count {
+  color: var(--changed);
+  font-variant-numeric: tabular-nums;
+}
+
+.section-body {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+
+.section[data-open] > .section-body {
+  grid-template-rows: 1fr;
+}
+
+.section-content {
+  min-width: 0;
+  min-height: 0;
+  padding-inline: 12px calc(12px - var(--scrollbar, 0px));
+  overflow: clip;
+}
+
+/* Inside, or a folded section would still be this high. */
+.section-content > :last-child:not([popover]) {
+  margin-bottom: 12px;
+}
+
+.section[data-section="Changes"] .section-content {
+  max-height: calc(var(--panel-space) * 0.35);
+  padding-inline-start: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .section-body {
+    transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .section-header > svg {
+    transition: rotate var(--spring-chevron);
+  }
+}
+
+.details {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.details-sections {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.details-empty {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--muted);
 }
 
 .file-tabs {
@@ -266,22 +435,10 @@ h2 {
   height: 12px;
 }
 
-.tab-count {
-  color: var(--changed);
-  font-variant-numeric: tabular-nums;
-}
-
-.tab-panel {
-  flex: 1;
+.settings {
   min-height: 0;
-  padding: 12px;
+  padding: 6px calc(12px - var(--scrollbar, 0px)) 12px 12px;
   overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-.tab-panel:has(> .tree) {
-  padding: 0;
 }
 
 button {
@@ -394,8 +551,7 @@ button {
     background-color: var(--raised);
   }
 
-  .tabs button[aria-selected="false"]:hover {
-    background: var(--hover);
+  .section-header:hover {
     color: var(--text);
   }
 
@@ -432,9 +588,21 @@ button {
   }
 }
 
+/* The same block as the controls. */
 .tree {
-  min-height: 100%;
-  padding: 4px;
+  max-height: calc(var(--panel-space) * 0.45);
+  /* Also while a row's menu comes after it. */
+  margin-bottom: 12px;
+  padding: 4px max(0px, 4px - var(--scrollbar, 0px)) 4px 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  background: var(--row);
+}
+
+/* Clear of the rounded corners. */
+.tree::-webkit-scrollbar-track {
+  margin-block: 4px;
 }
 
 .tree:focus-visible {

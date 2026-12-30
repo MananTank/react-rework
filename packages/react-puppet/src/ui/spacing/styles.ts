@@ -1,93 +1,21 @@
 export const spacingStyles = /* css */ `
-/* Two panels move as a unit and fold into a single dock button. */
-.panel:has(.spacing-panel) {
-  height: auto;
-}
-
-.panel:has(.spacing-panel):not([data-morphing]) {
-  overflow: visible;
-  background: transparent;
-  box-shadow: none;
-}
-
-.panel-body:has(.spacing-panel) {
-  gap: 8px;
-}
-
-.panel-body:has(.spacing-panel) .panel-main {
-  flex: 0 1 auto;
-  height: var(--panel-height);
-}
-
 /* Leave room to watch the gap change above a bottom-docked phone panel. */
 @media (max-width: 640px) {
-  .panel-body:has(.spacing-panel) .panel-main {
-    height: clamp(150px, 28dvh, 260px);
+  .panel-body:has(.spacing-body) .tree {
+    max-height: 96px;
   }
-}
-
-.panel-body:has(.spacing-panel) .panel-main,
-.spacing-panel {
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--panel-shadow);
-}
-
-.spacing-panel {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  max-height: calc(var(--panel-limit) * 0.55);
-  font-variant-numeric: tabular-nums;
-}
-
-.spacing-panel h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-inline: 7px;
 }
 
 .spacing-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  border-top: 1px solid var(--line);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  font-variant-numeric: tabular-nums;
 }
 
-.spacing-body > * {
-  flex: none;
-}
-
-.spacing-summary {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  font-weight: 500;
-}
-
-.spacing-panel p {
-  margin: 0;
+.spacing-body p {
+  margin: 0 2px;
   color: var(--muted);
-}
-
-.spacing-origin {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 8px;
-  margin: 4px 4px 0;
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.spacing-origin span:first-child {
-  color: var(--accent);
 }
 
 .spacing-overlay {

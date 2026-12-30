@@ -42,11 +42,15 @@ export default function Page() {
 
       <Section
         id="tree"
-        text="Every component and element on the page, from the root down. Point at a row to outline it on the page, and click it to see its props and state."
+        text="Every component and element on the page, from the root down. Point at a row to outline it on the page, and click it to see its props and state below."
       >
         <Text>
           Server components are in it too, marked <em>server</em>. The three
           dots on a row open its menu.
+        </Text>
+        <Text>
+          Click a section’s title to fold it. Fold Tree to give the selected
+          element more room.
         </Text>
       </Section>
 
@@ -74,30 +78,29 @@ export default function Page() {
 
       <Section
         id="spacing"
-        text="Use the crosshair to pick a gap, margin, padding or spacer. The tree selects the element responsible for the space. A panel below the tree shows its controls and the CSS selector or Tailwind class when available."
+        text="Use the crosshair to pick a gap, margin, padding or spacer. The tree selects the element responsible for the space. Its Spacing section below the tree has a slider for it."
       >
         <Text>
           Lighter stripes mark other spaces the same code controls. Drag a
-          slider to update all of them together. The panel shows how many
+          slider to update all of them together. Changes shows how many
           instances share the edit. For an auto margin or a growing spacer,
           switch between Auto and Fixed to try a pixel value.
         </Text>
         <Text>
-          Click the same space again or press Escape to dismiss the spacing
-          panel. The element stays selected in the tree.
+          Click the same space again or press Escape to dismiss the Spacing
+          section. The element stays selected in the tree.
         </Text>
         <Text>
-          Save in the spacing panel writes just your spacing edits. It updates
-          matching Tailwind classes or sets a local style on the JSX element.
-          Changes shows where the edits went and asks for confirmation if they
-          also affect uses outside the preview. If the source can’t be edited,
-          Copy CSS gives you the overrides.
+          Save or undo your edits in Changes. Save updates matching Tailwind
+          classes or sets a local style on the JSX element. It asks for
+          confirmation if an edit also affects uses outside the preview. If the
+          source can’t be edited, Copy CSS gives you the overrides.
         </Text>
       </Section>
 
       <Section
         id="force"
-        text="The Force tab holds a loading or error state open, so you can style it without breaking anything on purpose."
+        text="The Force section holds a loading or error state open, so you can style it without breaking anything on purpose."
       >
         <Table
           head={["Option", "Needs", "What it does"]}
@@ -133,7 +136,7 @@ export default function Page() {
 
       <Section
         id="undo"
-        text="The Changes tab lists everything you changed. Undo one, or all of them at once. Reloading the page also brings everything back."
+        text="The Changes section at the bottom lists everything you changed. Undo one, or all of them at once. Reloading the page also brings everything back."
       >
         <Text>
           Choose Copy Prompt to paste your pending changes into a coding
