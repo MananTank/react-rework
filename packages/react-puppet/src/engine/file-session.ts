@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { DiskError, hasDisk, readFromDisk, saveToDisk } from "./disk.ts"
 import type { FileEditor } from "./file-editor.ts"
-import type { DiskFile } from "../server/protocol.ts"
+import type { DiskFile, Plan } from "../server/protocol.ts"
 import { readFile, type SourceLocation } from "./sources.ts"
 
 type Notice =
@@ -40,6 +40,18 @@ export async function rewriteFile(file: string, rewrite: Rewrite) {
   const open = rewriters.get(file)
   if (open) await open(rewrite)
   else await rewrite(await readFromDisk(file))
+}
+
+let previews: Plan["files"] = {}
+const previewers = new Set<(isFollowing: boolean) => void>()
+
+/**
+ * Shows in every open file what a plan would make of it. `isFollowing` also
+ * scrolls to what's new.
+ */
+export function showPreviews(files: Plan["files"], isFollowing: boolean) {
+  previews = files
+  for (const show of previewers) show(isFollowing)
 }
 
 const unsavedListeners = new Set<() => void>()
@@ -97,10 +109,16 @@ export const messageOf = (error: unknown) =>
  * One open file, wherever it shows. It outlives its window, which is gone
  * while minimized.
  */
-export function createSession(
-  file: string,
+export function createSession({
+  file,
+  onOpen,
+  onText,
+}: {
+  file: string
   onOpen: (location: SourceLocation) => void
-) {
+  /** Another text is on disk, which old previews aren't for. */
+  onText: () => void
+}) {
   let state: FileState = {
     status: "loading",
     readOnly: null,
@@ -116,6 +134,20 @@ export function createSession(
   let editor: FileEditor | null = null
   let version = ""
   let isClosed = false
+
+  const showPreview = (isFollowing = false) => {
+    const planned = previews[file]
+    const isCurrent = planned?.version === version
+    editor?.preview(isCurrent ? planned.edits : [], isFollowing)
+  }
+  previewers.add(showPreview)
+
+  function changeVersion(next: string) {
+    if (version === next) return
+    version = next
+    showPreview()
+    onText()
+  }
 
   // One at a time, so a save never crosses with a read of the same file.
   let queue: Promise<unknown> = Promise.resolve()
@@ -153,6 +185,7 @@ export function createSession(
           onOpen: (found) => onOpen({ ...found, isApp: true, frame: null }),
         })
         editors.set(file, editor)
+        showPreview()
         update({ status: "ready", readOnly: found.readOnly })
       } else await catchUp()
     })
@@ -179,8 +212,8 @@ export function createSession(
       update({ notice: { kind: "conflict" } })
       return
     }
-    version = found.version
     editor?.setText(found.text)
+    changeVersion(found.version)
   }
 
   rewriters.set(file, (rewrite) =>
@@ -199,9 +232,10 @@ export function createSession(
       if (!state.isDirty && !isOverwriting) return true
       const doc = editor.getDoc()
       const text = editor.getText()
+      let next: string
       try {
         if (isOverwriting) ({ version } = await readFromDisk(file))
-        ;({ version } = await saveToDisk({ file, text, version }))
+        ;({ version: next } = await saveToDisk({ file, text, version }))
       } catch (error) {
         const isConflict = error instanceof DiskError && error.isConflict
         update({
@@ -214,6 +248,7 @@ export function createSession(
       update({ notice: null })
       // Typing went on in the meantime, so that part is still unsaved.
       editor.markSaved(doc)
+      changeVersion(next)
       return !state.isDirty
     })
 
@@ -222,10 +257,10 @@ export function createSession(
     inTurn(async () => {
       try {
         const found = await readFromDisk(file)
-        version = found.version
         // Apart from each other, so the lines between the two stay known.
         editor?.discard()
         editor?.setText(found.text)
+        changeVersion(found.version)
         update({ notice: null })
       } catch (error) {
         update({ notice: { kind: "error", message: messageOf(error) } })
@@ -270,6 +305,7 @@ export function createSession(
       setUnsaved(file, false)
       editors.delete(file)
       rewriters.delete(file)
+      previewers.delete(showPreview)
       editor?.destroy()
     },
   }

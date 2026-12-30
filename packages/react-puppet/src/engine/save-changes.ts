@@ -48,19 +48,15 @@ type SpacingTask = {
 
 type Task = ComponentTask | SpacingTask
 
-/**
- * Writes changes into the code, and tells for each one how that went. Only the
- * confirmed one may change something else as well.
- */
-export async function saveChanges(
+type Fail = (change: Change, problem: string) => void
+
+/** What has to be written for these. `fail` gets the ones that can't be. */
+function tasksFor(
   changes: Change[],
   tree: Tree,
-  confirmed: Change | null
+  confirmed: Change | null,
+  fail: Fail
 ) {
-  const outcomes = new Map<Change, Outcome>()
-  const fail = (change: Change, problem: string) =>
-    outcomes.set(change, { kind: "failed", problem, place: null })
-
   const tasks: Task[] = []
   const spacing = new Map<HTMLElement, ChangeOf<"spacing">[]>()
   for (const change of changes) {
@@ -135,30 +131,70 @@ export async function saveChanges(
       request: { kind: "spacing", writes, only },
     })
   }
-  try {
-    const traces = await traceUsages(
-      tasks.flatMap((task) =>
-        "peers" in task
-          ? [task.usage, ...task.peers.map(({ usage }) => usage)]
-          : [task.usage]
-      )
+  return tasks
+}
+
+async function requestsFor(
+  tasks: Task[],
+  changes: Change[],
+  tree: Tree,
+  fail: Fail
+) {
+  const traces = await traceUsages(
+    tasks.flatMap((task) =>
+      "peers" in task
+        ? [task.usage, ...task.peers.map(({ usage }) => usage)]
+        : [task.usage]
     )
-    const repeats = changes.filter((change) => change.kind === "instances")
-    const requests = tasks.flatMap((task) => {
-      const { change, usage } = task
-      const problem = problemWith(change, usage, traces, tree)
-      const jsx = siteOf(usage, traces)
-      if (jsx && !problem) {
-        if (!("batch" in task)) return toRequest(task.change, jsx, repeats)
-        const previewed = task.peers.flatMap(({ usage, writes }) => {
-          const site = siteOf(usage, traces)
-          return site ? [{ jsx: site, writes }] : []
-        })
-        return { ...task.request, id: change.id, jsx, previewed }
-      }
-      fail(change, problem ?? "Its code can't be found.")
-      return []
-    })
+  )
+  const repeats = changes.filter((change) => change.kind === "instances")
+  return tasks.flatMap((task) => {
+    const { change, usage } = task
+    const problem = problemWith(change, usage, traces, tree)
+    const jsx = siteOf(usage, traces)
+    if (jsx && !problem) {
+      if (!("batch" in task)) return toRequest(task.change, jsx, repeats)
+      const previewed = task.peers.flatMap(({ usage, writes }) => {
+        const site = siteOf(usage, traces)
+        return site ? [{ jsx: site, writes }] : []
+      })
+      return { ...task.request, id: change.id, jsx, previewed }
+    }
+    fail(change, problem ?? "Its code can't be found.")
+    return []
+  })
+}
+
+/** What saving would do to each file, also where it would ask first. */
+export async function planPreview(changes: Change[], tree: Tree) {
+  const skip = () => {}
+  const tasks = tasksFor(changes, tree, null, skip)
+  const requests = await requestsFor(tasks, changes, tree, skip)
+  if (requests.length === 0) return {}
+  const { files } = await planOnDisk({
+    changes: requests,
+    locked: {},
+    confirmed: requests.map(({ id }) => id),
+  })
+  return files
+}
+
+/**
+ * Writes changes into the code, and tells for each one how that went. Only the
+ * confirmed one may change something else as well.
+ */
+export async function saveChanges(
+  changes: Change[],
+  tree: Tree,
+  confirmed: Change | null
+) {
+  const outcomes = new Map<Change, Outcome>()
+  const fail = (change: Change, problem: string) => {
+    outcomes.set(change, { kind: "failed", problem, place: null })
+  }
+  const tasks = tasksFor(changes, tree, confirmed, fail)
+  try {
+    const requests = await requestsFor(tasks, changes, tree, fail)
     if (requests.length === 0) return outcomes
 
     const plan = await planOnDisk({

@@ -13,7 +13,12 @@ import { createOriginLookup } from "./engine/spacing/origin.ts"
 import { withInstances } from "./engine/spacing/instances.ts"
 import type { Outcome } from "./engine/save-changes.ts"
 import { type Details, prepareDetails, readDetails } from "./engine/inspect.ts"
-import { createSession, type FileSession } from "./engine/file-session.ts"
+import { hasDisk } from "./engine/disk.ts"
+import {
+  createSession,
+  type FileSession,
+  showPreviews,
+} from "./engine/file-session.ts"
 import {
   isUnresolved,
   locationOf,
@@ -158,6 +163,7 @@ export const usePuppet = () =>
 function update(next: Partial<State>) {
   state = { ...state, ...next }
   for (const listener of listeners) listener()
+  if (next.changes) previewChanges()
 }
 
 const allChanges = () => [
@@ -558,10 +564,68 @@ async function save(confirmed: Change | null) {
 /** The ones in the panel, which can have a tab as well. */
 const inPanel = new Set<OpenFile>()
 
+/** About as often as the code can be read while a slider moves. */
+const PREVIEW_MS = 60
+
+/** The changes that the open files show, to tell when there's another. */
+let previewed = ""
+let wantsPreview = false
+let isPreviewing = false
+
+const writable = () =>
+  state.changes.filter(
+    ({ kind }) => kind !== "state" && kind !== "loading" && kind !== "error"
+  )
+
+/** Shows the changes in the open files, as saving would write them. */
+function previewChanges(isNewText = false) {
+  if (!hasDisk) return
+  if (state.files.length === 0 && inPanel.size === 0) {
+    // The next file to open brings them back.
+    if (previewed) showPreviews({}, false)
+    previewed = ""
+    return
+  }
+  const next = writable()
+    .map((change) => `${change.id} ${"to" in change && String(change.to)}`)
+    .join("\n")
+  if (next === previewed && !isNewText) return
+  const isEdit = next !== previewed && !isNewText
+  previewed = next
+  if (next) void planPreviews(isEdit)
+  else showPreviews({}, false)
+}
+
+let isFollowingEdit = false
+
+async function planPreviews(isEdit: boolean) {
+  wantsPreview = true
+  isFollowingEdit ||= isEdit
+  if (isPreviewing) return
+  isPreviewing = true
+  try {
+    while (wantsPreview) {
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_MS))
+      wantsPreview = false
+      const { tree } = state
+      if (!tree) continue
+      const { planPreview } = await import("./engine/save-changes.ts")
+      const files = await planPreview(writable(), tree).catch(() => ({}))
+      // They can all be undone or saved by now.
+      if (!previewed) continue
+      showPreviews(files, isFollowingEdit)
+      isFollowingEdit = false
+    }
+  } finally {
+    isPreviewing = false
+  }
+}
+
 /** Shared by every place that shows the file, and so are its edits. */
 const sessionOf = ({ file }: SourceLocation) =>
   [...state.files, ...inPanel].find(({ location }) => location.file === file)
-    ?.session ?? createSession(file, viewFile)
+    ?.session ??
+  createSession({ file, onOpen: viewFile, onText: () => previewChanges(true) })
 
 /** Each file has one tab, which jumps to the new line if it's already open. */
 export function viewFile(location: SourceLocation) {
@@ -591,12 +655,14 @@ function addTab(file: OpenFile) {
         ? placements
         : { ...placements, code: codePlacement(placements.tree) },
   })
+  previewChanges(true)
 }
 
 /** For the panel, until it's handed to `leaveFile`. */
 export function enterFile(location: SourceLocation): OpenFile {
   const file = { location, session: sessionOf(location) }
   inPanel.add(file)
+  previewChanges(true)
   return file
 }
 

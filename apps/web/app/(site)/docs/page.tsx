@@ -169,6 +169,11 @@ export default function Page() {
           room, open the file in a window with the button next to the section’s
           title, or choose View file in a row’s menu. Both show the same edits.
         </Text>
+        <Text>
+          Changes you make with the controls show up in the code right away,
+          with a mark next to the number of each changed line. The file itself
+          only changes once you save them in Changes.
+        </Text>
         <Notes
           notes={[
             [

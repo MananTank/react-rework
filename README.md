@@ -57,6 +57,8 @@ Use the **crosshair** to pick an element or a space. Elements are outlined in bl
 
 Fainter outlines mark other spaces affected by the same edit. For example, changing the padding of one button in a list updates every button made by that JSX. **Changes** shows how many. One undo restores the whole group.
 
+**Code** shows your edits right away, the way **Save** would write them, and marks each changed line next to its number. The file itself only changes once you save.
+
 Save, undo or copy your edits in **Changes**. **Save** updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. It asks for confirmation if a spacing edit also reaches code outside the preview. **Copy CSS** copies the overrides.
 
 ### Saving files
