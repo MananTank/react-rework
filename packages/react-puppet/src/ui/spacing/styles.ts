@@ -24,11 +24,6 @@ export const spacingStyles = /* css */ `
   z-index: 2;
   pointer-events: none;
   overflow: hidden;
-  /* How far each edge still is from where it's going. */
-  --left: 0px;
-  --top: 0px;
-  --right: 0px;
-  --bottom: 0px;
 }
 
 /* The outline and fill of an element, in a color of its own. */

@@ -1,7 +1,14 @@
 import type { CSSProperties, Ref } from "react"
 
-/** Where the edges are, as CSS lengths from the top left of the page's view. */
-export type Edges = Record<"--x1" | "--y1" | "--x2" | "--y2", string>
+type Box = Pick<DOMRect, "left" | "top" | "width" | "height">
+
+/** The variables that place the guides around a box. */
+export const edgesOf = ({ left, top, width, height }: Box) => ({
+  "--x1": `${left}px`,
+  "--y1": `${top}px`,
+  "--x2": `${left + width}px`,
+  "--y2": `${top + height}px`,
+})
 
 /** Dashed lines across the page along each edge, to see what lines up. */
 export function Guides({
@@ -9,7 +16,7 @@ export function Guides({
   edges,
 }: {
   ref?: Ref<HTMLDivElement>
-  edges?: Edges
+  edges?: ReturnType<typeof edgesOf>
 }) {
   return (
     <div ref={ref} className="guides" style={edges as CSSProperties}>

@@ -1,5 +1,4 @@
 import {
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -20,8 +19,7 @@ import {
   pickElement,
   usePuppet,
 } from "../store.ts"
-import { type Box, glide, leaveGlide, startGlide } from "./glide.ts"
-import { Guides } from "./guides.tsx"
+import { edgesOf, Guides } from "./guides.tsx"
 import type { Point } from "./placement.ts"
 import { SpacingHighlight } from "./spacing/highlight.tsx"
 import { useInspection } from "./spacing/use-inspection.ts"
@@ -55,43 +53,36 @@ function PickingLayer({ host }: { host: Element }) {
   const touch = useRef<Point | null>(null)
   const pointer = useRef<Point | null>(null)
   const frame = useRef(0)
-  /** False when the page scrolled under the pointer, instead of it moving. */
-  const isPointed = useRef(true)
 
-  const schedule = useCallback(
-    (animate: boolean) => {
-      if (frame.current || !pointer.current) return
-      frame.current = requestAnimationFrame(() => {
-        frame.current = 0
-        if (!pointer.current) return
-        const { element, reading } = hit(host, pointer.current)
-        isPointed.current = animate
-        setPreview(reading && { ...reading, animate })
-        void hoverElement(reading ? null : element)
-        if (reading && tree) {
-          void withInstances(tree, reading.space).then((space) => {
-            if (!space.sources.some((source) => source.instances)) return
-            const next = { ...measure(space), animate }
-            setPreview((current) =>
-              current?.space === reading.space ? next : current
-            )
-          })
-        }
-      })
-    },
-    [host, tree]
-  )
+  const schedule = useCallback(() => {
+    if (frame.current || !pointer.current) return
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0
+      if (!pointer.current) return
+      const { element, reading } = hit(host, pointer.current)
+      setPreview(reading)
+      void hoverElement(reading ? null : element)
+      if (reading && tree) {
+        void withInstances(tree, reading.space).then((space) => {
+          if (!space.sources.some((source) => source.instances)) return
+          const next = measure(space)
+          setPreview((current) =>
+            current?.space === reading.space ? next : current
+          )
+        })
+      }
+    })
+  }, [host, tree])
 
   useEffect(() => {
-    const reposition = () => schedule(false)
-    reposition()
-    window.addEventListener("scroll", reposition, true)
-    window.addEventListener("resize", reposition)
+    schedule()
+    window.addEventListener("scroll", schedule, true)
+    window.addEventListener("resize", schedule)
     return () => {
       cancelAnimationFrame(frame.current)
       frame.current = 0
-      window.removeEventListener("scroll", reposition, true)
-      window.removeEventListener("resize", reposition)
+      window.removeEventListener("scroll", schedule, true)
+      window.removeEventListener("resize", schedule)
     }
   }, [schedule])
 
@@ -112,7 +103,7 @@ function PickingLayer({ host }: { host: Element }) {
         onPointerMove={(event) => {
           if (event.pointerType === "touch") return
           pointer.current = { x: event.clientX, y: event.clientY }
-          schedule(true)
+          schedule()
         }}
         onPointerLeave={() => {
           pointer.current = null
@@ -128,29 +119,19 @@ function PickingLayer({ host }: { host: Element }) {
       {preview ? (
         <SpacingHighlight reading={preview} />
       ) : (
-        hovered.length > 0 && (
-          <Highlights nodes={hovered} isAnimated={isPointed} />
-        )
+        hovered.length > 0 && <Highlights nodes={hovered} />
       )}
     </>
   )
 }
 
-function Highlights({
-  nodes,
-  isAnimated,
-}: {
-  nodes: TreeNode[]
-  /** Glides from the last one, unless this says otherwise by then. */
-  isAnimated?: RefObject<boolean>
-}) {
+function Highlights({ nodes }: { nodes: TreeNode[] }) {
   const boxes = useRef<HTMLDivElement>(null)
   const guides = useRef<HTMLDivElement>(null)
 
   // The page can scroll or animate underneath, so follow it every frame.
   useLayoutEffect(() => {
     let frame = 0
-    let hasStarted = false
     const follow = () => {
       frame = requestAnimationFrame(follow)
       if (!boxes.current || !guides.current) return
@@ -158,12 +139,6 @@ function Highlights({
       const rects = nodes.map(boundsOf)
       // They'd all say the same, so only the first one in view has a label.
       const labeled = Math.max(0, rects.findIndex(isInView))
-      const target = rects[labeled]
-      if (target) {
-        if (!hasStarted) startGlide(target, isAnimated?.current ?? true)
-        hasStarted = true
-        rects[labeled] = { ...target, ...glide(target).box }
-      }
       placeGuides(guides.current, rects[labeled])
       for (const [i, rect] of rects.entries()) {
         const el = boxes.current.children[i] as HTMLElement
@@ -178,11 +153,8 @@ function Highlights({
       }
     }
     follow()
-    return () => {
-      cancelAnimationFrame(frame)
-      leaveGlide()
-    }
-  }, [nodes, isAnimated])
+    return () => cancelAnimationFrame(frame)
+  }, [nodes])
 
   return (
     <>
@@ -208,13 +180,12 @@ function Highlights({
 type Bounds = ReturnType<typeof boundsOf>
 
 /** Only around the one with the label, since more would cover the page. */
-function placeGuides(el: HTMLElement, rect: Box | null) {
+function placeGuides(el: HTMLElement, rect: Bounds) {
   el.hidden = !rect
   if (!rect) return
-  el.style.setProperty("--x1", `${rect.left}px`)
-  el.style.setProperty("--y1", `${rect.top}px`)
-  el.style.setProperty("--x2", `${rect.left + rect.width}px`)
-  el.style.setProperty("--y2", `${rect.top + rect.height}px`)
+  for (const [name, value] of Object.entries(edgesOf(rect))) {
+    el.style.setProperty(name, value)
+  }
 }
 
 const isInView = (rect: Bounds) =>

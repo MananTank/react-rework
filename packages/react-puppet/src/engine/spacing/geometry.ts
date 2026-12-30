@@ -51,7 +51,7 @@ export type Space = {
   hint?: string
 }
 
-export type Reading = ReturnType<typeof measure> & { animate?: boolean }
+export type Reading = ReturnType<typeof measure>
 
 type Point = { x: number; y: number }
 
