@@ -64,10 +64,8 @@ export const styles = /* css */ `
   }
 }
 
-.tree,
-.details-sections,
-.settings,
-.section[data-section="Changes"] .section-content {
+.section-scroll,
+.settings {
   animation: scrolls linear;
   animation-timeline: scroll(self);
 }
@@ -173,7 +171,9 @@ export const styles = /* css */ `
     0 0 0 1px var(--line),
     0 1px 2px oklch(0 0 0 / 0.2),
     0 12px 32px oklch(0 0 0 / 0.28);
-  --panel-height: var(--panel-size);
+  /* Resized or not, its open sections stay high enough to use. */
+  --panel-height: max(var(--panel-size), var(--least, 0px));
+  --panel-held: max(var(--panel-size), var(--held, 0px));
   color: var(--text);
   font: 13px/18px system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -183,25 +183,24 @@ export const styles = /* css */ `
   outline: none;
 }
 
-/* As high as its sections. The limit is also what they divide up. */
+/* As high as its sections, which divide up the limit. */
 .panel[data-window="tree"] {
   --panel-space: min(var(--panel-height), var(--panel-limit));
   height: auto;
   max-height: var(--panel-space);
 }
 
-/* Resized, it keeps its height for as long as there's a section to fill it. */
-.panel[data-window="tree"][data-sized]:is(
-    :has(.section[data-open]),
-    :not(:has(.section))
-  ) {
-  height: var(--panel-space);
-}
-
 /* On a phone, some of the page stays in view above it. */
 @media (max-width: 640px) {
   .panel[data-window="tree"]:not([data-sized]) {
-    --panel-height: min(var(--panel-size), 60dvh);
+    --panel-height: max(
+      min(var(--panel-size), 60dvh),
+      min(var(--least, 0px), 80dvh)
+    );
+    --panel-held: max(
+      min(var(--panel-size), 60dvh),
+      min(var(--held, 0px), 80dvh)
+    );
   }
 }
 
@@ -213,6 +212,19 @@ export const styles = /* css */ `
   min-width: 0;
   overflow: clip;
   border-radius: inherit;
+}
+
+/* Not even the titles of the open sections fit on the page. */
+.panel-body[data-cramped] {
+  overflow: hidden auto;
+}
+
+/* Measured, to know how high the panel can be. */
+.panel-room {
+  position: absolute;
+  height: var(--panel-space);
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Mostly outside of the window, clear of its scrollbars. */
@@ -277,9 +289,10 @@ export const styles = /* css */ `
   right: var(--reach);
 }
 
-/* The contents keep their size while the surface around them changes. */
+/* The contents keep their size while the surface around them changes. Not
+   hidden, since bringing the selected row into view would scroll that. */
 .panel[data-morphing] {
-  overflow: hidden;
+  overflow: clip;
 }
 
 .panel[data-morphing] .panel-body {
@@ -359,7 +372,7 @@ h2 {
   align-items: center;
   gap: 4px;
   height: 36px;
-  padding-inline: 14px calc(12px - var(--scrollbar, 0px));
+  padding-inline: 14px 12px;
   color: var(--label);
   user-select: none;
 }
@@ -416,55 +429,70 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+/* The heights are set by useFitSections(). */
 .section-body {
-  display: grid;
-  grid-template-rows: 0fr;
-}
-
-.section[data-open] > .section-body {
-  grid-template-rows: 1fr;
-}
-
-.section-content {
-  min-width: 0;
-  min-height: 0;
-  padding-inline: 12px calc(12px - var(--scrollbar, 0px));
+  height: 0;
   overflow: clip;
 }
 
-/* Inside, or a folded section would still be this high. */
-.section-content > :last-child:not([popover]) {
-  margin-bottom: 12px;
+.section-content {
+  height: var(--content-height);
+  padding: 0 12px 12px;
 }
 
-.section[data-section="Changes"] .section-content {
-  max-height: calc(var(--panel-space) * 0.35);
-  padding-inline-start: 14px;
+/* The scrollbar goes over the block of controls, not next to it. */
+.section-scroll {
+  height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
+  border-radius: 8px;
+  background: linear-gradient(var(--row) 0 0) right / var(--scrollbar, 0px)
+    100% no-repeat;
+}
+
+/* Clear of the rounded corners. */
+.section-scroll::-webkit-scrollbar-track {
+  margin-block: 4px;
+}
+
+/* Its corners on that side are the scrollbar's while there is one. */
+.section-scroll .controls {
+  border-start-end-radius: calc(8px - var(--scrollbar, 0px));
+  border-end-end-radius: calc(8px - var(--scrollbar, 0px));
+}
+
+/* No block, so the scrollbar is in the margin. */
+.section[data-section="Changes"] {
+  & .section-content {
+    padding-inline: 0;
+  }
+
+  & .section-scroll {
+    padding-inline: 14px calc(12px - var(--scrollbar, 0px));
+    border-radius: 0;
+    background: none;
+  }
+}
+
+/* Contents start below their margin again, which would collapse. */
+.section-fit {
+  display: flow-root;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .section-body {
-    transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  [data-folding] :is(.section-body, .section-content) {
+    transition: height 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* The panel itself changes when it has to grow for them. */
+  .panel:has(> [data-folding]) {
+    transition: 300ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-property: top, max-height;
   }
 
   .section-header > svg {
     transition: rotate var(--spring-chevron);
   }
-}
-
-.details {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.details-sections {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 
 .details-empty {
@@ -703,23 +731,21 @@ button {
 }
 
 /* The same block as the controls. */
-.tree {
-  max-height: calc(var(--panel-space) * 0.45);
-  /* Also while a row's menu comes after it. */
-  margin-bottom: 12px;
-  padding: 4px max(0px, 4px - var(--scrollbar, 0px)) 4px 4px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border-radius: 8px;
+.section[data-section="Tree"] .section-scroll {
   background: var(--row);
 }
 
-/* Clear of the rounded corners. */
-.tree::-webkit-scrollbar-track {
-  margin-block: 4px;
+.tree {
+  padding: 4px max(0px, 4px - var(--scrollbar, 0px)) 4px 4px;
 }
 
+/* All of it can be higher than what's in view. */
 .tree:focus-visible {
+  outline: none;
+}
+
+.section-scroll:has(> .section-fit > .tree:focus-visible) {
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -871,70 +897,10 @@ button {
   --surface: #2c2c2d;
   display: flex;
   flex-direction: column;
-  height: 220px;
+  height: 100%;
   overflow: clip;
   border-radius: 8px;
   background: var(--surface);
-}
-
-/* In a resized panel, the code gets the room that nothing else needs. */
-.panel[data-sized] .details {
-  flex-grow: 1;
-}
-
-.panel[data-sized] .details-sections {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-}
-
-.panel[data-sized] .section[data-section="Code"][data-open] {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-}
-
-.panel[data-sized] [data-section="Code"][data-open] .section-body {
-  flex: 1 0 auto;
-}
-
-.panel[data-sized] [data-section="Code"] .section-content {
-  display: flex;
-  flex-direction: column;
-}
-
-/* Its own height is that of a whole file, which shouldn't count. */
-.panel[data-sized] .code-preview {
-  flex: 1;
-  height: auto;
-  min-height: 220px;
-  contain: size;
-}
-
-/* The tree gets it when it's alone. */
-.panel[data-sized] .panel-body:not(:has(.details)) {
-  & .section[data-section="Tree"][data-open] {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  & .section[data-section="Tree"] .section-body {
-    flex: 1;
-    min-height: 0;
-  }
-
-  & .section[data-section="Tree"] .section-content {
-    display: flex;
-    flex-direction: column;
-  }
-
-  & .tree {
-    flex: 1;
-    max-height: none;
-    min-height: 0;
-  }
 }
 
 .code-preview .code {

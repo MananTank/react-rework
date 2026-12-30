@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { referenceTo } from "../engine/reference.ts"
 import {
   close,
@@ -9,16 +10,23 @@ import {
 import { ChangesView } from "./changes-view.tsx"
 import { CopyIconButton } from "./copy-button.tsx"
 import { DetailsView } from "./details-view.tsx"
+import { useFitSections } from "./fit-sections.ts"
 import { HeaderButton } from "./header-button.tsx"
 import { Section } from "./section.tsx"
 import { SettingsView } from "./settings-view.tsx"
 import { TreeView } from "./tree-view.tsx"
 
 export function Panel() {
-  const { settings, selected, changes, outcomes } = usePuppet()
-  if (settings) return <SettingsPanel />
+  return usePuppet().settings ? <SettingsPanel /> : <MainPanel />
+}
+
+function MainPanel() {
+  const { selected, changes, outcomes } = usePuppet()
+  const room = useRef<HTMLDivElement>(null)
+  useFitSections(room)
   return (
     <>
+      <div ref={room} className="panel-room" />
       <header>
         <HeaderButton
           icon="pick"

@@ -3,6 +3,7 @@ import {
   CORNER,
   dockNear,
   EDGE,
+  neededHeight,
   type Placement,
   SIZES,
   type WindowId,
@@ -12,7 +13,14 @@ import {
 const HANDLES = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const
 type Handle = (typeof HANDLES)[number]
 
-type Drag = { x: number; y: number; rect: DOMRect; next: Placement | null }
+type Drag = {
+  x: number
+  y: number
+  rect: DOMRect
+  needed: Needed
+  next: Placement | null
+}
+type Needed = ReturnType<typeof neededHeight>
 
 /** Every edge and corner of a window. A double click undoes its resizing. */
 export function ResizeHandles({
@@ -35,7 +43,13 @@ export function ResizeHandles({
     if (event.button !== 0 || !panel || "morphing" in panel.dataset) return
     el.setPointerCapture(event.pointerId)
     const rect = panel.getBoundingClientRect()
-    drag.current = { x: event.clientX, y: event.clientY, rect, next: null }
+    drag.current = {
+      x: event.clientX,
+      y: event.clientY,
+      rect,
+      needed: neededHeight(panel),
+      next: null,
+    }
   }
 
   const onPointerMove = (event: PointerEvent, handle: Handle) => {
@@ -44,7 +58,7 @@ export function ResizeHandles({
     const x = event.clientX - at.x
     const y = event.clientY - at.y
     if (!at.next && x === 0 && y === 0) return
-    at.next = resized(id, placement, at.rect, handle, x, y)
+    at.next = resized(id, placement, at, handle, x, y)
     onResize(at.next)
   }
 
@@ -91,7 +105,7 @@ export function ResizeHandles({
 function resized(
   id: WindowId,
   { dock, point, size }: Placement,
-  rect: DOMRect,
+  { rect, needed }: Drag,
   handle: Handle,
   x: number,
   y: number
@@ -104,8 +118,10 @@ function resized(
   // Folded sections can make it lower than that already, so it won't jump.
   const least = {
     width: Math.min(minWidth, rect.width),
-    height: Math.min(minHeight, rect.height),
+    height: Math.min(Math.max(minHeight, needed.least), rect.height),
   }
+  // Any higher, there would be nothing to show.
+  const most = Math.max(needed.most, rect.height)
   let { left, top, right, bottom } = rect
   if (handle.includes("w")) {
     left = between(EDGE, left + x, right - least.width)
@@ -114,17 +130,29 @@ function resized(
     right = between(left + least.width, right + x, page.width - EDGE)
   }
   if (handle.includes("n")) {
-    top = between(EDGE, top + y, bottom - least.height)
+    top = between(Math.max(EDGE, bottom - most), top + y, bottom - least.height)
   }
   if (handle.includes("s")) {
-    bottom = between(top + least.height, bottom + y, page.height - EDGE)
+    bottom = between(
+      top + least.height,
+      bottom + y,
+      Math.min(page.height - EDGE, top + most)
+    )
   }
 
   const isWide = handle !== "n" && handle !== "s"
   const isHigh = handle !== "w" && handle !== "e"
+  const height = bottom - top
+  const isLimit = isHigh && height < most
+  // Showing everything sets no limit for when there's more to show.
+  const usual = [size.height, null].find((at) => (at ?? usualHeight) >= height)
   const next = {
     width: isWide ? right - left : size.width,
-    height: isHigh ? bottom - top : size.height,
+    height: !isHigh
+      ? size.height
+      : isLimit || usual === undefined
+        ? height
+        : usual,
   }
   // It holds on to its corner of the page, as long as that's where it still is.
   const isInCorner =
@@ -134,7 +162,12 @@ function resized(
       top,
       dock.y < 0.5
         ? CORNER
-        : Math.max(CORNER, page.height - CORNER - (next.height ?? usualHeight))
+        : Math.max(
+            CORNER,
+            page.height -
+              CORNER -
+              Math.max(next.height ?? usualHeight, needed.held)
+          )
     )
   if (isInCorner) return { dock, point: null, size: next }
   return {

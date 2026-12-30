@@ -58,9 +58,10 @@ export default function Page() {
           element more room.
         </Text>
         <Text>
-          Drag any edge or corner to resize the panel, or a file’s window. The
-          Code section fills the extra height. Double-click an edge to go back
-          to its usual size.
+          The panel is as high as its open sections, and each one scrolls what
+          doesn’t fit. Drag any edge or corner to change how wide and how high
+          it can get. Double-click an edge to go back to its usual size. A
+          file’s window resizes the same way.
         </Text>
       </Section>
 

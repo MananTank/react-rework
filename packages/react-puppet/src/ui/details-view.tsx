@@ -32,41 +32,39 @@ export function DetailsView() {
 
   return (
     <div className="details" role="group" aria-label={selected.name}>
-      <div className="details-sections">
-        {/* A slider keeps the range it started with, so each gets its own. */}
-        <Fragment key={selected.id}>
-          {spacing && <SpacingSection reading={spacing} />}
-          {props.length > 0 && (
-            <Section name="Props">
-              <Fields fields={props} />
-            </Section>
-          )}
-          {states.length > 0 && (
-            <Section name="State">
-              <Fields fields={states} />
-            </Section>
-          )}
-          {hasForce && (
-            <Section name="Force">
-              <div className="controls">
-                <ForceRow
-                  label="Loading"
-                  force={loading}
-                  missing="No Suspense fallback above"
-                />
-                <ForceRow
-                  label="Error"
-                  force={error}
-                  missing="No error boundary above"
-                />
-                {instances && <InstancesRow instances={instances} />}
-              </div>
-            </Section>
-          )}
-        </Fragment>
-        {hasCode && <CodeSection visit={visit} location={location} />}
-        {isEmpty && <p className="details-empty">Nothing to change here.</p>}
-      </div>
+      {/* A slider keeps the range it started with, so each gets its own. */}
+      <Fragment key={selected.id}>
+        {spacing && <SpacingSection reading={spacing} />}
+        {props.length > 0 && (
+          <Section name="Props">
+            <Fields fields={props} />
+          </Section>
+        )}
+        {states.length > 0 && (
+          <Section name="State">
+            <Fields fields={states} />
+          </Section>
+        )}
+        {hasForce && (
+          <Section name="Force">
+            <div className="controls">
+              <ForceRow
+                label="Loading"
+                force={loading}
+                missing="No Suspense fallback above"
+              />
+              <ForceRow
+                label="Error"
+                force={error}
+                missing="No error boundary above"
+              />
+              {instances && <InstancesRow instances={instances} />}
+            </div>
+          </Section>
+        )}
+      </Fragment>
+      {hasCode && <CodeSection visit={visit} location={location} />}
+      {isEmpty && <p className="details-empty">Nothing to change here.</p>}
     </div>
   )
 }

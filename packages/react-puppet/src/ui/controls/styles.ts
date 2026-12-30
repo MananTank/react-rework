@@ -342,12 +342,10 @@ export const controlStyles = /* css */ `
   width: 0;
   min-width: 0;
   min-height: 26px;
-  max-height: 98px;
   margin: 0 -5px 0 0;
   padding: 4px 5px;
   resize: none;
   overflow-wrap: anywhere;
-  overscroll-behavior: contain;
   border: 0;
   border-radius: 6px;
   outline: none;

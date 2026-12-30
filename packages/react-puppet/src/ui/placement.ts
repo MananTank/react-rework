@@ -16,8 +16,8 @@ export const CODE = "code"
 export type WindowId = typeof TREE | typeof CODE
 
 /**
- * The tree's window is only as high as its sections, up to `height`, until it's
- * resized. However low a window is dropped, `minHeight` of it stays usable.
+ * The tree's window is only as high as its sections, up to `height` or what it
+ * was resized to. However low a window is dropped, `minHeight` stays usable.
  */
 export const SIZES: Record<
   WindowId,
@@ -79,6 +79,22 @@ export function dockNear({
 }: Pick<DOMRect, "left" | "top" | "width">) {
   const isLeft = left + width / 2 < document.documentElement.clientWidth / 2
   return nearestDock(isLeft ? left : left + width - BUTTON_SIZE, top)
+}
+
+/**
+ * What the contents of a window need, which only the tree's window knows. It
+ * won't be lower than `least`, and `most` shows all of them. `held` is the
+ * highest `least` was, so folding a section doesn't move the title that was
+ * just clicked.
+ */
+export function neededHeight(panel: HTMLElement) {
+  const read = (name: string) =>
+    Number.parseFloat(panel.style.getPropertyValue(name))
+  return {
+    least: read("--least") || 0,
+    held: read("--held") || 0,
+    most: read("--most") || Infinity,
+  }
 }
 
 const clamp = (ratio: number) => Math.min(1, Math.max(0, ratio))

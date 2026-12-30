@@ -9,12 +9,15 @@ export function Section({
   name,
   badge,
   actions,
+  scrolls = true,
   children,
 }: {
   name: SectionName
   badge?: ReactNode
   /** Buttons next to the title, which don't fold it. */
   actions?: ReactNode
+  /** Whether it scrolls what doesn't fit. Not if the contents do so. */
+  scrolls?: boolean
   children: ReactNode
 }) {
   const isOpen = !usePuppet().folded.has(name)
@@ -42,7 +45,15 @@ export function Section({
         <Icon name="expand" />
       </div>
       <div id={id} className="section-body" inert={!isOpen}>
-        <div className="section-content">{children}</div>
+        <div className="section-content">
+          {scrolls ? (
+            <div className="section-scroll">
+              <div className="section-fit">{children}</div>
+            </div>
+          ) : (
+            children
+          )}
+        </div>
       </div>
     </section>
   )

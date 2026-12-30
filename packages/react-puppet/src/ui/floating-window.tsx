@@ -20,6 +20,7 @@ import {
   dockNear,
   EDGE,
   homeOf,
+  neededHeight,
   type Placement,
   type Point,
   SIZES,
@@ -80,7 +81,8 @@ export function FloatingWindow({
   /** While an edge is being dragged. */
   const [resized, setResized] = useState<Placement | null>(null)
   const shown = resized ?? placement
-  const minHeight = leastHeight(id, placement)
+  const minHeightOf = (el: HTMLElement) =>
+    Math.max(leastHeight(id, placement), neededHeight(el).least)
 
   const finishMorph = useEffectEvent((el: HTMLElement) => {
     if (!isExpanded) {
@@ -134,7 +136,7 @@ export function FloatingWindow({
     const y = event.clientY - at.y
     if (!at.hasMoved && Math.hypot(x, y) < DRAG_THRESHOLD) return
     at.hasMoved = true
-    const next = keepOnScreen(at.rect, x, y, minHeight)
+    const next = keepOnScreen(at.rect, x, y, minHeightOf(event.currentTarget))
     event.currentTarget.style.translate = `${next.x - at.rect.left}px ${next.y - at.rect.top}px`
   }
 
@@ -147,9 +149,11 @@ export function FloatingWindow({
       rect,
       event.clientX - at.x,
       event.clientY - at.y,
-      minHeight
+      minHeightOf(event.currentTarget)
     )
     const { width } = rect
+    const { least } = neededHeight(event.currentTarget)
+    event.currentTarget.style.setProperty("--held", `${least}px`)
     flushSync(() =>
       onMove(next, dockNear({ left: next.x, top: next.y, width }))
     )
@@ -215,7 +219,7 @@ function windowStyle(id: WindowId, placement: Placement): CSSProperties {
   const width = own.width ?? SIZES[id].width
   const height = own.height ?? SIZES[id].height
   const minHeight = leastHeight(id, placement)
-  const top = `clamp(${EDGE}px, ${point?.y ?? 0}px, max(${EDGE}px, 100dvh - ${minHeight + EDGE}px))`
+  const top = `clamp(${EDGE}px, ${point?.y ?? 0}px, max(${EDGE}px, 100dvh - ${EDGE}px - max(${minHeight}px, var(--held, 0px))))`
   const size = {
     "--panel-width": `min(${width}px, 100vw - ${CORNER * 2}px)`,
     "--panel-size": `${height}px`,
@@ -232,7 +236,7 @@ function windowStyle(id: WindowId, placement: Placement): CSSProperties {
       top:
         dock.y < 0.5
           ? CORNER
-          : `max(${CORNER}px, 100dvh - ${CORNER}px - var(--panel-height))`,
+          : `max(${CORNER}px, 100dvh - ${CORNER}px - var(--panel-held))`,
     }
   }
   // In CSS, so a smaller window pushes it back in by itself.

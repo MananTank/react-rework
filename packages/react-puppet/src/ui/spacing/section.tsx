@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from "react"
 import { spacingEdits } from "../../engine/spacing/edits.ts"
 import type { Reading, Source } from "../../engine/spacing/geometry.ts"
 import { dismissSpacing, editSpacing } from "../../store.ts"
@@ -8,11 +7,6 @@ import { HeaderButton } from "../header-button.tsx"
 import { Section } from "../section.tsx"
 
 export function SpacingSection({ reading }: { reading: Reading }) {
-  const body = useRef<HTMLDivElement>(null)
-  // It's the first section, and the others may be scrolled past it.
-  useLayoutEffect(() => {
-    body.current?.closest(".details-sections")?.scrollTo(0, 0)
-  }, [])
   const { sources } = reading.space
   const isAlone = sources.every(({ element }) => element === sources[0].element)
   return (
@@ -26,7 +20,7 @@ export function SpacingSection({ reading }: { reading: Reading }) {
         />
       }
     >
-      <div ref={body} className="spacing-body">
+      <div className="spacing-body">
         <div className="controls">
           {sources.map((source, index) => (
             <SourceRows

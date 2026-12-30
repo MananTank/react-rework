@@ -30,6 +30,7 @@ export function CodeSection({
   return (
     <Section
       name="Code"
+      scrolls={false}
       actions={
         <>
           {isCurrent && <SaveIfEdited session={shown.file.session} />}
