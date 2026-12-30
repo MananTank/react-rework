@@ -10,12 +10,7 @@ import {
   usePuppet,
   viewFile,
 } from "../store.ts"
-import {
-  highlightOnHover,
-  HighlightButton,
-  NoticeBar,
-  SaveButton,
-} from "./code-view.tsx"
+import { highlightOnHover, NoticeBar, SaveButton } from "./code-view.tsx"
 import { HeaderButton } from "./header-button.tsx"
 import { Section } from "./section.tsx"
 
@@ -38,7 +33,6 @@ export function CodeSection({
       actions={
         <>
           {isCurrent && <SaveIfEdited session={shown.file.session} />}
-          {isOpen && <HighlightButton />}
           {location && (
             <HeaderButton
               icon="window"
@@ -79,7 +73,6 @@ function ShownFile({
   target: SourceLocation | null
   visit: number
 }) {
-  const { isHighlighting } = usePuppet()
   const place = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -110,7 +103,7 @@ function ShownFile({
         className="code"
         // Collapsing the panel would be a surprise in the middle of typing.
         data-takes-escape
-        {...highlightOnHover(isHighlighting, editor)}
+        {...highlightOnHover(true, editor)}
       />
       <NoticeBar session={file.session} />
     </>

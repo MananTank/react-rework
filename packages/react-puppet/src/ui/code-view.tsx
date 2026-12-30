@@ -142,7 +142,7 @@ export function highlightOnHover(
   }
 }
 
-export function HighlightButton() {
+function HighlightButton() {
   const { isHighlighting } = usePuppet()
   return (
     <HeaderButton

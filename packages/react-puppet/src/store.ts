@@ -93,7 +93,7 @@ type State = {
   /** The path of the file whose tab is showing. */
   activeFile: string | null
   isCodeOpen: boolean
-  /** Whether hovering code outlines what it made on the page. */
+  /** Whether hovering code in its window outlines what it made on the page. */
   isHighlighting: boolean
   /** The window above the other one. */
   front: WindowId
@@ -646,6 +646,7 @@ export function closeFile(file: string) {
         ? (next?.location.file ?? null)
         : state.activeFile,
     isCodeOpen: state.isCodeOpen && !isLast,
+    isHighlighting: state.isHighlighting || isLast,
     hovered: [],
   })
 }
