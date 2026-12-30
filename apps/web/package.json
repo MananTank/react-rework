@@ -24,6 +24,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@workspace/typescript-config": "workspace:*",
+    "react-grab": "^0.2.0",
     "typescript": "^5"
   }
 }
