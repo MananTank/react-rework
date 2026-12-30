@@ -49,7 +49,7 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Cmd+click         | In code, opens the file that defines the component                   |
 | Open in editor    | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
 
-The panel has two levels. **Tree** and **Changes** are about the whole page. The header names the element you selected, and between those two are its own **Spacing**, **Props**, **State**, **Force** and **Code** sections. Click a title to fold its section.
+The panel has two levels. **Tree** and **Changes** are about the whole page. The header names the element you selected, and between those two are its own **Spacing**, **Props**, **State**, **Force** and **Code** sections. Click a title to fold its section. Drag an edge or a corner to resize the panel, and double-click it to go back.
 
 ### Inspect spacing
 

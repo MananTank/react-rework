@@ -167,7 +167,6 @@ export const styles = /* css */ `
   width: var(--panel-width);
   height: var(--panel-height);
   max-height: var(--panel-limit);
-  overflow: hidden;
   border-radius: 14px;
   background: var(--surface);
   box-shadow:
@@ -191,9 +190,17 @@ export const styles = /* css */ `
   max-height: var(--panel-space);
 }
 
+/* Resized, it keeps its height for as long as there's a section to fill it. */
+.panel[data-window="tree"][data-sized]:is(
+    :has(.section[data-open]),
+    :not(:has(.section))
+  ) {
+  height: var(--panel-space);
+}
+
 /* On a phone, some of the page stays in view above it. */
 @media (max-width: 640px) {
-  .panel[data-window="tree"] {
+  .panel[data-window="tree"]:not([data-sized]) {
     --panel-height: min(var(--panel-size), 60dvh);
   }
 }
@@ -204,9 +211,77 @@ export const styles = /* css */ `
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  overflow: clip;
+  border-radius: inherit;
+}
+
+/* Mostly outside of the window, clear of its scrollbars. */
+.resize-handle {
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+  --reach: -6px;
+  --corner: 14px;
+}
+
+@media (pointer: coarse) {
+  .resize-handle {
+    --reach: -14px;
+    --corner: 26px;
+  }
+}
+
+.resize-handle:is([data-handle="n"], [data-handle="s"]) {
+  inset-inline: 0;
+  height: calc(2px - var(--reach));
+  cursor: ns-resize;
+}
+
+.resize-handle:is([data-handle="w"], [data-handle="e"]) {
+  inset-block: 0;
+  width: calc(2px - var(--reach));
+  cursor: ew-resize;
+}
+
+.resize-handle:is(
+    [data-handle="nw"],
+    [data-handle="ne"],
+    [data-handle="sw"],
+    [data-handle="se"]
+  ) {
+  width: var(--corner);
+  height: var(--corner);
+}
+
+.resize-handle:is([data-handle="nw"], [data-handle="se"]) {
+  cursor: nwse-resize;
+}
+
+.resize-handle:is([data-handle="ne"], [data-handle="sw"]) {
+  cursor: nesw-resize;
+}
+
+.resize-handle[data-handle^="n"] {
+  top: var(--reach);
+}
+
+.resize-handle[data-handle^="s"] {
+  bottom: var(--reach);
+}
+
+.resize-handle[data-handle$="w"] {
+  left: var(--reach);
+}
+
+.resize-handle[data-handle$="e"] {
+  right: var(--reach);
 }
 
 /* The contents keep their size while the surface around them changes. */
+.panel[data-morphing] {
+  overflow: hidden;
+}
+
 .panel[data-morphing] .panel-body {
   flex: none;
   width: var(--open-width);
@@ -800,6 +875,66 @@ button {
   overflow: clip;
   border-radius: 8px;
   background: var(--surface);
+}
+
+/* In a resized panel, the code gets the room that nothing else needs. */
+.panel[data-sized] .details {
+  flex-grow: 1;
+}
+
+.panel[data-sized] .details-sections {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.panel[data-sized] .section[data-section="Code"][data-open] {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.panel[data-sized] [data-section="Code"][data-open] .section-body {
+  flex: 1 0 auto;
+}
+
+.panel[data-sized] [data-section="Code"] .section-content {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Its own height is that of a whole file, which shouldn't count. */
+.panel[data-sized] .code-preview {
+  flex: 1;
+  height: auto;
+  min-height: 220px;
+  contain: size;
+}
+
+/* The tree gets it when it's alone. */
+.panel[data-sized] .panel-body:not(:has(.details)) {
+  & .section[data-section="Tree"][data-open] {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  & .section[data-section="Tree"] .section-body {
+    flex: 1;
+    min-height: 0;
+  }
+
+  & .section[data-section="Tree"] .section-content {
+    display: flex;
+    flex-direction: column;
+  }
+
+  & .tree {
+    flex: 1;
+    max-height: none;
+    min-height: 0;
+  }
 }
 
 .code-preview .code {

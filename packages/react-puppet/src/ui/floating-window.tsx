@@ -8,6 +8,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react"
 import { flushSync } from "react-dom"
 import { DockFace } from "./dock-face.tsx"
@@ -16,18 +17,19 @@ import {
   BUTTON_SIZE,
   CORNER,
   type Dock,
+  dockNear,
+  EDGE,
   homeOf,
-  nearestDock,
   type Placement,
   type Point,
   SIZES,
   type WindowId,
 } from "./placement.ts"
+import { ResizeHandles } from "./resize-handles.tsx"
 
 /** Above the picker and its outline. */
 const BASE_LEVEL = 3
 const DRAG_THRESHOLD = 4
-const EDGE = 8
 const MORPH: KeyframeAnimationOptions = {
   duration: 300,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -46,6 +48,7 @@ export function FloatingWindow({
   placement,
   hasFocus,
   onMove,
+  onResize,
   onCollapsed,
   onFront,
   onPress,
@@ -63,6 +66,7 @@ export function FloatingWindow({
   hasFocus: boolean
   /** `dock` puts the button near the window's closest top corner. */
   onMove: (point: Point, dock: Dock) => void
+  onResize: (placement: Placement) => void
   onCollapsed: (hadFocus: boolean) => void
   onFront: () => void
   /** Clicked while it was already shrinking into the button. */
@@ -73,7 +77,10 @@ export function FloatingWindow({
   const morph = useRef<Animation[]>([])
   const drag = useRef<Drag | null>(null)
   const hadFocus = useRef(false)
-  const { minHeight } = SIZES[id]
+  /** While an edge is being dragged. */
+  const [resized, setResized] = useState<Placement | null>(null)
+  const shown = resized ?? placement
+  const minHeight = leastHeight(id, placement)
 
   const finishMorph = useEffectEvent((el: HTMLElement) => {
     if (!isExpanded) {
@@ -142,10 +149,10 @@ export function FloatingWindow({
       event.clientY - at.y,
       minHeight
     )
-    const isLeft =
-      next.x + rect.width / 2 < document.documentElement.clientWidth / 2
-    const left = isLeft ? next.x : next.x + rect.width - BUTTON_SIZE
-    flushSync(() => onMove(next, nearestDock(left, next.y)))
+    const { width } = rect
+    flushSync(() =>
+      onMove(next, dockNear({ left: next.x, top: next.y, width }))
+    )
     event.currentTarget.style.translate = ""
   }
 
@@ -154,15 +161,17 @@ export function FloatingWindow({
       ref={box}
       className="panel"
       data-window={id}
+      data-sized={shown.size.height !== null || undefined}
       aria-label={label}
       tabIndex={-1}
       style={{
-        ...windowStyle(id, placement),
+        ...windowStyle(id, shown),
         zIndex: BASE_LEVEL + Number(isInFront),
       }}
       // Taking focus would close whatever the page has open.
       onMouseDown={(event) => {
-        if ((event.target as Element).closest("header")) event.preventDefault()
+        const target = event.target as Element
+        if (target.closest("header, .resize-handle")) event.preventDefault()
       }}
       onPointerDownCapture={onFront}
       onPointerDown={onPointerDown}
@@ -182,12 +191,30 @@ export function FloatingWindow({
       <span className="panel-badge">
         <DockFace icon={icon} isUnsaved={isUnsaved} />
       </span>
+      {isExpanded && (
+        <ResizeHandles
+          id={id}
+          placement={placement}
+          onResize={setResized}
+          onEnd={(next) => {
+            onResize(next)
+            setResized(null)
+          }}
+        />
+      )}
     </aside>
   )
 }
 
-function windowStyle(id: WindowId, { dock, point }: Placement): CSSProperties {
-  const { width, height, minHeight } = SIZES[id]
+/** One that was made lower than usual can also be dropped lower. */
+const leastHeight = (id: WindowId, { size }: Placement) =>
+  Math.min(SIZES[id].minHeight, size.height ?? Infinity)
+
+function windowStyle(id: WindowId, placement: Placement): CSSProperties {
+  const { dock, point, size: own } = placement
+  const width = own.width ?? SIZES[id].width
+  const height = own.height ?? SIZES[id].height
+  const minHeight = leastHeight(id, placement)
   const top = `clamp(${EDGE}px, ${point?.y ?? 0}px, max(${EDGE}px, 100dvh - ${minHeight + EDGE}px))`
   const size = {
     "--panel-width": `min(${width}px, 100vw - ${CORNER * 2}px)`,

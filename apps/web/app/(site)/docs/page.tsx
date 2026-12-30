@@ -57,6 +57,11 @@ export default function Page() {
           Click a section’s title to fold it. Fold Tree to give the selected
           element more room.
         </Text>
+        <Text>
+          Drag any edge or corner to resize the panel, or a file’s window. The
+          Code section fills the extra height. Double-click an edge to go back
+          to its usual size.
+        </Text>
       </Section>
 
       <Section

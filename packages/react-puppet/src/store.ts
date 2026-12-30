@@ -656,11 +656,22 @@ export function bringToFront(id: WindowId) {
 }
 
 /** Returns where the button ends up, clear of the other one. */
-export function moveWindow(id: WindowId, { dock, point }: Placement) {
+export function moveWindow(
+  id: WindowId,
+  {
+    dock,
+    point,
+    size = state.placements[id].size,
+  }: Omit<Placement, "size"> & Partial<Placement>
+) {
   const { files, placements } = state
   const isAlone = id === TREE && files.length === 0
   const other = placements[id === TREE ? CODE : TREE].dock
-  const placement = { dock: isAlone ? dock : freeDock(dock, other), point }
+  const placement = {
+    dock: isAlone ? dock : freeDock(dock, other),
+    point,
+    size,
+  }
   savePlacement(id, placement)
   update({ placements: { ...placements, [id]: placement } })
   return placement.dock

@@ -7,6 +7,8 @@ const MARGIN = 16
 const BUTTON_GAP = 8
 /** The gap to the edge for a window that was never moved. */
 export const CORNER = 12
+/** The least of it, however far a window is dragged or resized. */
+export const EDGE = 8
 
 export const TREE = "tree"
 /** Holds every open file, each in a tab of its own. */
@@ -14,23 +16,35 @@ export const CODE = "code"
 export type WindowId = typeof TREE | typeof CODE
 
 /**
- * The tree's window is only as high as its sections, up to `height`. However
- * low a window is dropped, `minHeight` of it stays usable.
+ * The tree's window is only as high as its sections, up to `height`, until it's
+ * resized. However low a window is dropped, `minHeight` of it stays usable.
  */
 export const SIZES: Record<
   WindowId,
-  { width: number; height: number; minHeight: number }
+  { width: number; height: number; minWidth: number; minHeight: number }
 > = {
-  tree: { width: 340, height: 720, minHeight: 360 },
-  code: { width: 640, height: 480, minHeight: 240 },
+  tree: { width: 340, height: 720, minWidth: 280, minHeight: 360 },
+  code: { width: 640, height: 480, minWidth: 320, minHeight: 240 },
 }
-const KEYS: Record<WindowId, { dock: string; point: string }> = {
-  tree: { dock: "react-puppet:dock", point: "react-puppet:panel" },
-  code: { dock: "react-puppet:code-dock", point: "react-puppet:code" },
+const KEYS: Record<WindowId, Record<keyof Placement, string>> = {
+  tree: {
+    dock: "react-puppet:dock",
+    point: "react-puppet:panel",
+    size: "react-puppet:panel-size",
+  },
+  code: {
+    dock: "react-puppet:code-dock",
+    point: "react-puppet:code",
+    size: "react-puppet:code-size",
+  },
 }
 
+/** Null for each side that was never resized. */
+export type Size = { width: number | null; height: number | null }
+const USUAL_SIZE: Size = { width: null, height: null }
+
 /** Where the button is, and the window once it was dragged away from there. */
-export type Placement = { dock: Dock; point: Point | null }
+export type Placement = { dock: Dock; point: Point | null; size: Size }
 export type Placements = Record<WindowId, Placement>
 
 export const dockStyle = ({ x, y }: Dock) => ({
@@ -57,6 +71,16 @@ export function nearestDock(left: number, top: number): Dock {
   return toSide < toEnd ? { x: Math.round(x), y } : { x, y: Math.round(y) }
 }
 
+/** For a window, whose button goes to its closest top corner. */
+export function dockNear({
+  left,
+  top,
+  width,
+}: Pick<DOMRect, "left" | "top" | "width">) {
+  const isLeft = left + width / 2 < document.documentElement.clientWidth / 2
+  return nearestDock(isLeft ? left : left + width - BUTTON_SIZE, top)
+}
+
 const clamp = (ratio: number) => Math.min(1, Math.max(0, ratio))
 
 function readPlacement(id: WindowId): Placement | null {
@@ -65,25 +89,31 @@ function readPlacement(id: WindowId): Placement | null {
     dock && {
       dock: { x: clamp(dock.x), y: clamp(dock.y) },
       point: readPoint(KEYS[id].point),
+      size: readSize(KEYS[id].size),
     }
   )
 }
 
-export function savePlacement(id: WindowId, { dock, point }: Placement) {
+export function savePlacement(id: WindowId, { dock, point, size }: Placement) {
   const keys = KEYS[id]
   localStorage.setItem(keys.dock, JSON.stringify(dock))
+  localStorage.setItem(keys.size, JSON.stringify(size))
   if (point) localStorage.setItem(keys.point, JSON.stringify(point))
   else localStorage.removeItem(keys.point)
 }
 
 export const treePlacement = (): Placement =>
-  readPlacement(TREE) ?? { dock: { x: 1, y: 1 }, point: null }
+  readPlacement(TREE) ?? { dock: { x: 1, y: 1 }, point: null, size: USUAL_SIZE }
 
 export function codePlacement(tree: Placement): Placement {
   // Across from the tree, so the two don't start on top of each other.
   const across = { x: tree.dock.x < 0.5 ? 1 : 0, y: tree.dock.y }
-  const { dock, point } = readPlacement(CODE) ?? { dock: across, point: null }
-  return { dock: freeDock(dock, tree.dock), point }
+  const placement = readPlacement(CODE) ?? {
+    dock: across,
+    point: null,
+    size: USUAL_SIZE,
+  }
+  return { ...placement, dock: freeDock(placement.dock, tree.dock) }
 }
 
 /** The closest spot along the same edge that the other button isn't on. */
@@ -111,6 +141,18 @@ export function freeDock(dock: Dock, other: Dock): Dock {
     }
   }
   return dock
+}
+
+function readSize(key: string): Size {
+  try {
+    const { width, height } = JSON.parse(localStorage.getItem(key) ?? "{}")
+    return {
+      width: Number.isFinite(width) ? width : null,
+      height: Number.isFinite(height) ? height : null,
+    }
+  } catch {
+    return USUAL_SIZE
+  }
 }
 
 function readPoint(key: string): Point | null {

@@ -70,6 +70,7 @@ export function Surface({
       hasFocus={hasFocus}
       // The button follows, so the window shrinks toward a spot nearby.
       onMove={(point, dock) => moveWindow(id, { dock, point })}
+      onResize={(next) => moveWindow(id, next)}
       onCollapsed={(hadFocus) => {
         setHasFocus(hadFocus)
         setIsWindowShown(false)
