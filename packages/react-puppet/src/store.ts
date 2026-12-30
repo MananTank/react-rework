@@ -59,6 +59,7 @@ export type SectionName =
   | "Props"
   | "State"
   | "Force"
+  | "Code"
   | "Changes"
 
 export type OpenFile = { location: SourceLocation; session: FileSession }
@@ -76,6 +77,8 @@ type State = {
   hovered: TreeNode[]
   expanded: ReadonlySet<string>
   details: Details | null
+  /** Counts selections, since a refresh can replace the selected node too. */
+  visit: number
   /** False while the source is still being read for more props and state. */
   isSettled: boolean
   changes: Change[]
@@ -124,6 +127,7 @@ let state: State = {
   hovered: [],
   expanded: new Set(),
   details: null,
+  visit: 0,
   isSettled: true,
   changes: [],
   outcomes: NONE,
@@ -448,6 +452,7 @@ async function select(node: TreeNode) {
   for (const ancestor of pathTo(node)) expanded.add(ancestor.id)
   update({
     selected: node,
+    visit: state.visit + 1,
     expanded,
     details: readDetails(node),
     isSettled: false,
@@ -550,24 +555,61 @@ async function save(confirmed: Change | null) {
   })
 }
 
+/** The ones in the panel, which can have a tab as well. */
+const inPanel = new Set<OpenFile>()
+
+/** Shared by every place that shows the file, and so are its edits. */
+const sessionOf = ({ file }: SourceLocation) =>
+  [...state.files, ...inPanel].find(({ location }) => location.file === file)
+    ?.session ?? createSession(file, viewFile)
+
 /** Each file has one tab, which jumps to the new line if it's already open. */
 export function viewFile(location: SourceLocation) {
-  const { files, placements } = state
+  const { files } = state
   const { file } = location
-  const known = files.find((open) => open.location.file === file)
-  if (known) void known.session.show(location)
+  const session = sessionOf(location)
+  void session.show(location)
+  if (files.some((open) => open.session === session)) {
+    update({
+      files: files.map((open) =>
+        open.session === session ? { location, session } : open
+      ),
+    })
+  } else addTab({ location, session })
+  showFile(file)
+  restoreFiles()
+}
+
+function addTab(file: OpenFile) {
+  const { files, placements, activeFile } = state
   update({
-    files: known
-      ? files.map((open) => (open === known ? { ...known, location } : open))
-      : [...files, { location, session: createSession(location, viewFile) }],
+    files: [...files, file],
+    activeFile: activeFile ?? file.location.file,
     // Until the first file opens, the tree's button could be moved anywhere.
     placements:
       files.length > 0
         ? placements
         : { ...placements, code: codePlacement(placements.tree) },
   })
-  showFile(file)
-  restoreFiles()
+}
+
+/** For the panel, until it's handed to `leaveFile`. */
+export function enterFile(location: SourceLocation): OpenFile {
+  const file = { location, session: sessionOf(location) }
+  inPanel.add(file)
+  return file
+}
+
+/** Unsaved edits stay in reach, in a tab of their own. */
+export function leaveFile(file: OpenFile) {
+  inPanel.delete(file)
+  const { session } = file
+  const isShown = [...state.files, ...inPanel].some(
+    (open) => open.session === session
+  )
+  if (isShown) return
+  if (session.getState().isDirty) addTab(file)
+  else session.destroy()
 }
 
 /** The pointer may never leave code that's gone, so nothing stays outlined. */
@@ -590,7 +632,10 @@ export const setHighlighting = (isHighlighting: boolean) =>
 export function closeFile(file: string) {
   const at = state.files.findIndex((open) => open.location.file === file)
   if (at === -1) return
-  state.files[at].session.destroy()
+  const { session } = state.files[at]
+  const isInPanel = [...inPanel].some((open) => open.session === session)
+  if (!isInPanel) session.destroy()
+  else if (session.getState().isDirty) session.discard()
   const files = state.files.filter((_, i) => i !== at)
   const next = files[at] ?? files.at(-1)
   const isLast = files.length === 0
@@ -601,7 +646,6 @@ export function closeFile(file: string) {
         ? (next?.location.file ?? null)
         : state.activeFile,
     isCodeOpen: state.isCodeOpen && !isLast,
-    isHighlighting: state.isHighlighting || isLast,
     hovered: [],
   })
 }

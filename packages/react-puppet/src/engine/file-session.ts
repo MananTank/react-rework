@@ -58,9 +58,11 @@ export const lockedFiles = () =>
 const saveFirst = (file: string) =>
   `Save your edits in ${file.split("/").at(-1)} first.`
 
-/** Whether any of the open files has edits to save. */
-export const useHasUnsaved = () =>
-  useSyncExternalStore(subscribeUnsaved, () => unsaved.size > 0)
+/** Whether any of these files has edits to save. */
+export const useHasUnsaved = (files: string[]) =>
+  useSyncExternalStore(subscribeUnsaved, () =>
+    files.some((file) => unsaved.has(file))
+  )
 
 const warnBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault()
 
@@ -75,7 +77,7 @@ function setUnsaved(file: string, isDirty: boolean) {
 }
 
 /** The disk has the current text. Without it, the source map has to do. */
-async function read(location: SourceLocation) {
+async function readSource(location: SourceLocation) {
   let readOnly = NO_SERVER
   if (hasDisk) {
     try {
@@ -91,12 +93,14 @@ async function read(location: SourceLocation) {
 export const messageOf = (error: unknown) =>
   error instanceof DiskError ? error.message : "Something went wrong."
 
-/** One open file. It outlives its window, which is gone while minimized. */
+/**
+ * One open file, wherever it shows. It outlives its window, which is gone
+ * while minimized.
+ */
 export function createSession(
-  first: SourceLocation,
+  file: string,
   onOpen: (location: SourceLocation) => void
 ) {
-  const { file } = first
   let state: FileState = {
     status: "loading",
     readOnly: null,
@@ -121,10 +125,10 @@ export function createSession(
     return turn
   }
 
-  const show = (location: SourceLocation) =>
+  const load = (location: SourceLocation) =>
     inTurn(async () => {
       if (!editor) {
-        const found = await read(location)
+        const found = await readSource(location)
         if (!found) {
           update({ status: "missing" })
           return
@@ -151,8 +155,16 @@ export function createSession(
         editors.set(file, editor)
         update({ status: "ready", readOnly: found.readOnly })
       } else await catchUp()
-      if (!isClosed) editor.goTo(location)
     })
+
+  /** Goes to a line in the window. */
+  async function show(location: SourceLocation) {
+    const before = editor?.getDoc()
+    editor?.goTo(location)
+    await load(location)
+    // The line may only be known in the text that just came in.
+    if (!isClosed && editor?.getDoc() !== before) editor?.goTo(location)
+  }
 
   /** Takes over what another editor saved, unless that loses edits here. */
   async function catchUp() {
@@ -211,6 +223,8 @@ export function createSession(
       try {
         const found = await readFromDisk(file)
         version = found.version
+        // Apart from each other, so the lines between the two stay known.
+        editor?.discard()
         editor?.setText(found.text)
         update({ notice: null })
       } catch (error) {
@@ -221,7 +235,6 @@ export function createSession(
   // Coming back from another editor is when the file may have changed.
   const onFocus = () => void inTurn(catchUp)
   window.addEventListener("focus", onFocus)
-  void show(first)
 
   return {
     subscribe(listener: () => void) {
@@ -231,9 +244,16 @@ export function createSession(
       }
     },
     getState: () => state,
+    load,
     show,
     save,
     reload,
+    /** Drops the edits here, and takes over what's on disk by now. */
+    discard() {
+      editor?.discard()
+      update({ notice: null })
+      void inTurn(catchUp)
+    },
     dismiss: () => update({ notice: null }),
     /** Asks first when there are edits to lose. */
     canClose() {
@@ -243,6 +263,7 @@ export function createSession(
     attach: (parent: HTMLElement) => editor?.attach(parent),
     focus: () => editor?.focus(),
     sourcesAt: (x: number, y: number) => editor?.sourcesAt(x, y) ?? [],
+    openBeside: () => editor?.openBeside() ?? null,
     destroy() {
       isClosed = true
       window.removeEventListener("focus", onFocus)

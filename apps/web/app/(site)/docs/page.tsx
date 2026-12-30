@@ -156,13 +156,22 @@ export default function Page() {
 
       <Section
         id="files"
-        text="Choose View file in a row’s menu to open the component’s code in a window. Edit it there and press Cmd+S or Ctrl+S to save it to disk."
+        text="The Code section shows the selected element’s file, with its line marked. Edit it right there, and press Cmd+S or Ctrl+S to save it to disk."
       >
+        <Text>
+          Point at any code to outline everything it made on the page. For more
+          room, open the file in a window with the button next to the section’s
+          title, or choose View file in a row’s menu. Both show the same edits.
+        </Text>
         <Notes
           notes={[
             [
               "Several files",
               "each one gets its own window. Drag them around, or minimize them to a button.",
+            ],
+            [
+              "Unsaved edits",
+              "they move to a minimized window when you select an element from another file.",
             ],
             [
               "Edited somewhere else",
@@ -201,7 +210,8 @@ export default function Page() {
             ["← →", "Tree", "Folds or unfolds a row"],
             ["Delete", "Tree", "Deletes the selected component from the page"],
             ["Shift+F10", "Tree", "Opens the row’s menu"],
-            ["Escape", "Anywhere in the tool", "Closes or minimizes it"],
+            ["Escape, then Tab", "Code section", "Leaves the code"],
+            ["Escape", "Anywhere else in the tool", "Closes or minimizes it"],
           ]}
         />
       </Section>

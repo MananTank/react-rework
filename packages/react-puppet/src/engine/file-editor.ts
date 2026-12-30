@@ -3,6 +3,8 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  redo,
+  undo,
 } from "@codemirror/commands"
 import { css } from "@codemirror/lang-css"
 import { javascript } from "@codemirror/lang-javascript"
@@ -15,20 +17,26 @@ import {
 } from "@codemirror/language"
 import { search, searchKeymap } from "@codemirror/search"
 import {
+  Annotation,
   ChangeSet,
   Compartment,
   EditorState,
+  type Extension,
   StateEffect,
   StateField,
   type Text,
   Transaction,
+  type TransactionSpec,
 } from "@codemirror/state"
 import {
+  type Command,
   Decoration,
   type DecorationSet,
   EditorView,
+  type KeyBinding,
   keymap,
   lineNumbers,
+  type ViewUpdate,
 } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
 import { componentLinks } from "./component-links.ts"
@@ -42,8 +50,10 @@ import {
 } from "./file-text.ts"
 import { jsxStart } from "./jsx.ts"
 import type { SourceLocation } from "./sources.ts"
+import type { Trace } from "./traces.ts"
 
 export type FileEditor = ReturnType<typeof createFileEditor>
+export type SideEditor = ReturnType<FileEditor["openBeside"]>
 
 const theme = EditorView.theme(
   {
@@ -111,7 +121,7 @@ const colors = HighlightStyle.define([
 
 const setTarget = StateEffect.define<number>()
 
-/** The line the window was opened for. It moves along with edits above it. */
+/** The line the file was opened for. It moves along with edits above it. */
 const target = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(lines, { changes, effects }) {
@@ -135,6 +145,82 @@ function languageOf(file: string) {
   })
 }
 
+/** How a file looks, and what a pointer can do in it. */
+const codeExtensions = ({
+  file,
+  readText,
+  onOpen,
+}: {
+  file: string
+  /** Reads any of the project's files, to find where components are defined. */
+  readText: (file: string) => Promise<string>
+  onOpen: (definition: Definition) => void
+}): Extension => [
+  EditorView.contentAttributes.of({ "aria-label": `Source of ${file}` }),
+  lineNumbers(),
+  search({ top: true }),
+  languageOf(file),
+  syntaxHighlighting(colors),
+  theme,
+  target,
+  componentLinks({
+    find: (name) => findDefinition(file, name, readText).catch(() => null),
+    onOpen,
+  }),
+]
+
+/** The JSX at a point on the screen, out of what the page has from the file. */
+function sourcesAt(
+  view: EditorView,
+  { starts }: Trace,
+  edits: ChangeSet,
+  { x, y }: { x: number; y: number }
+) {
+  const height = y - view.documentTop
+  const { top, bottom } = view.lineBlockAtHeight(height)
+  if (height < top || height > bottom) return []
+  const { pos, assoc } = view.posAndSideAtCoords({ x, y }, false)
+  const at = jsxStart(view.state, pos, assoc)
+  if (at === null) return []
+  return [...starts]
+    .filter(([, start]) => follow(edits, start) === at)
+    .map(([source]) => source)
+}
+
+/** The start of the JSX, or of its line when that JSX is gone. */
+function startOf(
+  doc: Text,
+  { starts }: Trace,
+  edits: ChangeSet,
+  location: SourceLocation
+) {
+  const start = follow(edits, starts.get(location) ?? null)
+  const line = Math.min(Math.max(location.line, 1), doc.lines)
+  return (start === null ? doc.line(line) : doc.lineAt(start)).from
+}
+
+/** The editor that a change was typed in, on its way to the others. */
+const typedIn = Annotation.define<EditorView>()
+
+/** Repeats a change as it is, since the first editor has adjusted it already. */
+const repeat = (
+  { changes, transactions }: ViewUpdate,
+  from: EditorView
+): TransactionSpec => {
+  const event = transactions.at(-1)?.annotation(Transaction.userEvent)
+  return {
+    changes,
+    annotations: [
+      typedIn.of(from),
+      ...(event ? [Transaction.userEvent.of(event)] : []),
+    ],
+    filter: false,
+  }
+}
+
+const originOf = ({ transactions }: ViewUpdate) =>
+  transactions.at(-1)?.annotation(typedIn)
+
 export function createFileEditor({
   file,
   text,
@@ -147,7 +233,6 @@ export function createFileEditor({
   file: string
   text: string
   isReadOnly: boolean
-  /** Reads any of the project's files, to find where components are defined. */
   readText: (file: string) => Promise<string>
   onDirty: (isDirty: boolean) => void
   onSave: () => void
@@ -155,46 +240,47 @@ export function createFileEditor({
 }) {
   const separator = new Compartment()
   let isDirty = false
+  /** More editors with the same text, which this one keeps the history of. */
+  const beside = new Set<EditorView>()
+
+  const editing = (historyKeys: readonly KeyBinding[]): Extension => [
+    EditorState.readOnly.of(isReadOnly),
+    keymap.of([
+      {
+        key: "Mod-s",
+        preventDefault: true,
+        run: () => {
+          onSave()
+          return true
+        },
+      },
+      indentWithTab,
+      ...searchKeymap,
+      ...historyKeys,
+      ...defaultKeymap,
+    ]),
+    codeExtensions({ file, readText, onOpen }),
+    indentOnInput(),
+    indentUnit.of(/^\t/m.test(text) ? "\t" : "  "),
+    bracketMatching(),
+  ]
 
   const view = new EditorView({
     state: EditorState.create({
       doc: text,
       extensions: [
         separator.of(separatorOf(text)),
-        EditorState.readOnly.of(isReadOnly),
-        EditorView.contentAttributes.of({ "aria-label": `Source of ${file}` }),
-        keymap.of([
-          {
-            key: "Mod-s",
-            preventDefault: true,
-            run: () => {
-              onSave()
-              return true
-            },
-          },
-          indentWithTab,
-          ...searchKeymap,
-          ...historyKeymap,
-          ...defaultKeymap,
-        ]),
-        lineNumbers(),
+        editing(historyKeymap),
         history(),
-        indentOnInput(),
-        indentUnit.of(/^\t/m.test(text) ? "\t" : "  "),
-        bracketMatching(),
-        search({ top: true }),
-        languageOf(file),
-        syntaxHighlighting(colors),
-        theme,
-        target,
-        componentLinks({
-          find: (name) =>
-            findDefinition(file, name, readText).catch(() => null),
-          onOpen,
-        }),
-        EditorView.updateListener.of(({ docChanged, changes }) => {
-          if (!docChanged) return
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return
+          const { changes } = update
           edits = edits.compose(changes)
+          place = place?.map(changes) ?? null
+          const origin = originOf(update)
+          for (const other of beside) {
+            if (other !== origin) other.dispatch(repeat(update, view))
+          }
           checkDirty()
         }),
       ],
@@ -238,23 +324,24 @@ export function createFileEditor({
 
     /** Replaces only what differs, so the cursor and the scroll stay put. */
     setText(next: string) {
-      view.dispatch({ effects: separator.reconfigure(separatorOf(next)) })
+      const effects = separator.reconfigure(separatorOf(next))
+      for (const each of [view, ...beside]) each.dispatch({ effects })
       saved = view.state.toText(next)
-      const transaction = view.state.update({
+      view.dispatch({
         changes: difference(view.state.doc, saved),
         // Undoing it would bring back text that isn't on disk anymore.
         annotations: Transaction.addToHistory.of(false),
       })
-      place = place?.map(transaction.changes) ?? null
-      view.dispatch(transaction)
       checkDirty()
     },
 
+    /** Back to the text on disk. Undo still brings the edits back. */
+    discard() {
+      view.dispatch({ changes: difference(view.state.doc, saved) })
+    },
+
     goTo(location: SourceLocation) {
-      const { doc } = view.state
-      const start = follow(edits, trace.starts.get(location) ?? null)
-      const line = Math.min(Math.max(location.line, 1), doc.lines)
-      const { from } = start === null ? doc.line(line) : doc.lineAt(start)
+      const from = startOf(view.state.doc, trace, edits, location)
       const scroll = EditorView.scrollIntoView(from, { y: "center" })
       if (!view.dom.isConnected) place = scroll
       view.dispatch({
@@ -282,16 +369,97 @@ export function createFileEditor({
     focus: () => view.focus(),
 
     /** The JSX at a point on the screen that the page has something from. */
-    sourcesAt(x: number, y: number) {
-      const height = y - view.documentTop
-      const { top, bottom } = view.lineBlockAtHeight(height)
-      if (height < top || height > bottom) return []
-      const { pos, assoc } = view.posAndSideAtCoords({ x, y }, false)
-      const at = jsxStart(view.state, pos, assoc)
-      if (at === null) return []
-      return [...trace.starts]
-        .filter(([, start]) => follow(edits, start) === at)
-        .map(([source]) => source)
+    sourcesAt: (x: number, y: number) =>
+      sourcesAt(view, trace, edits, { x, y }),
+
+    /** A second editor for a smaller place, while the first one stays. */
+    openBeside() {
+      /** Leaves the cursor where the first editor's history puts it. */
+      const inHistory =
+        (command: Command): Command =>
+        (side) => {
+          if (!command(view)) return false
+          const { selection } = view.state
+          side.dispatch({ selection, scrollIntoView: true })
+          return true
+        }
+      const side = new EditorView({
+        state: EditorState.create({
+          doc: view.state.doc,
+          extensions: [
+            separator.of(separator.get(view.state) ?? []),
+            editing(
+              historyKeymap.flatMap((binding) =>
+                binding.run === undo || binding.run === redo
+                  ? { ...binding, run: inHistory(binding.run) }
+                  : []
+              )
+            ),
+            // From a menu or a gesture, instead of the keys.
+            EditorView.domEventHandlers({
+              beforeinput(event, side) {
+                const command = { historyUndo: undo, historyRedo: redo }[
+                  event.inputType
+                ]
+                if (!command) return false
+                event.preventDefault()
+                return inHistory(command)(side)
+              },
+            }),
+            // Centering a line would also scroll the panel around it.
+            EditorView.scrollHandler.of((side, { head }, { y }) => {
+              if (y !== "center") return false
+              const { top, height } = side.lineBlockAt(head)
+              const { scrollDOM } = side
+              scrollDOM.scrollTop = top - (scrollDOM.clientHeight - height) / 2
+              scrollDOM.scrollLeft = 0
+              return true
+            }),
+            EditorView.updateListener.of((update) => {
+              if (!update.docChanged || originOf(update)) return
+              // Undo returns to the selection from before the change.
+              const { selection } = update.startState
+              if (!view.state.selection.eq(selection)) {
+                view.dispatch({ selection })
+              }
+              view.dispatch({
+                ...repeat(update, side),
+                selection: update.state.selection,
+              })
+            }),
+          ],
+        }),
+      })
+      beside.add(side)
+
+      return {
+        /** Leaves the focus where it is, unlike the first editor. */
+        goTo(location: SourceLocation) {
+          const from = startOf(side.state.doc, trace, edits, location)
+          side.dispatch({
+            selection: { anchor: from },
+            effects: [
+              setTarget.of(from),
+              EditorView.scrollIntoView(from, { y: "center" }),
+            ],
+          })
+        },
+
+        attach(parent: HTMLElement) {
+          parent.append(side.dom)
+          side.setRoot(parent.getRootNode() as ShadowRoot)
+          side.requestMeasure()
+          return () => side.dom.remove()
+        },
+
+        sourcesAt: (x: number, y: number) =>
+          sourcesAt(side, trace, edits, { x, y }),
+
+        destroy() {
+          beside.delete(side)
+          side.destroy()
+        },
+      }
     },
 
     destroy: () => view.destroy(),

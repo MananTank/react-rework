@@ -34,8 +34,8 @@ export function Shell() {
 }
 
 function FileSurface() {
-  const { isPicking, isCodeOpen } = usePuppet()
-  const isUnsaved = useHasUnsaved()
+  const { files, isPicking, isCodeOpen } = usePuppet()
+  const isUnsaved = useHasUnsaved(files.map(({ location }) => location.file))
   return (
     <Surface
       id={CODE}
@@ -44,7 +44,8 @@ function FileSurface() {
       isUnsaved={isUnsaved}
       buttonLabel={isUnsaved ? "Show files, unsaved" : "Show files"}
       isExpanded={isCodeOpen && !isPicking}
-      takesFocus
+      // Unsaved edits from the panel arrive minimized, while you browse on.
+      takesFocus={isCodeOpen}
       onPress={() => (isPicking ? stopPicking() : restoreFiles())}
     >
       <CodeView />

@@ -61,22 +61,8 @@ function ActiveFile({ file }: { file: OpenFile }) {
             else showFile(file)
           }}
         />
-        {isDirty && (
-          <button
-            type="button"
-            className="button"
-            title="Save (⌘S)"
-            onClick={() => void session.save()}
-          >
-            Save
-          </button>
-        )}
-        <HeaderButton
-          icon="highlight"
-          label="Highlight on hover"
-          isPressed={isHighlighting}
-          onClick={() => setHighlighting(!isHighlighting)}
-        />
+        {isDirty && <SaveButton session={session} />}
+        <HighlightButton />
         <HeaderButton
           icon="editor"
           label="Open in editor"
@@ -127,45 +113,83 @@ function Editor({
     if (activeElement === el.closest(".panel")) session.focus()
     return detach
   }, [session])
-  const onHover = ({ clientX, clientY }: PointerEvent) => {
-    if (isHighlighting) hoverSources(session.sourcesAt(clientX, clientY))
-  }
   return (
     <div
       ref={place}
       className="code"
-      data-highlighting={isHighlighting || undefined}
-      // Scrolling the code moves other lines under a pointer that rests.
-      onPointerOver={onHover}
-      onPointerMove={(event) => {
-        onHover(event)
-        followPointer(event)
-      }}
-      onPointerLeave={() => hover([])}
+      {...highlightOnHover(isHighlighting, session)}
     />
   )
 }
 
-function NoticeBar({
+/** Outlines everything on the page that the code under the pointer made. */
+export function highlightOnHover(
+  isHighlighting: boolean,
+  code: Pick<FileSession, "sourcesAt"> | null
+) {
+  const onHover = ({ clientX, clientY }: PointerEvent) => {
+    if (isHighlighting) hoverSources(code?.sourcesAt(clientX, clientY) ?? [])
+  }
+  return {
+    "data-highlighting": isHighlighting || undefined,
+    // Scrolling the code moves other lines under a pointer that rests.
+    onPointerOver: onHover,
+    onPointerMove: (event: PointerEvent) => {
+      onHover(event)
+      followPointer(event)
+    },
+    onPointerLeave: () => hover([]),
+  }
+}
+
+export function HighlightButton() {
+  const { isHighlighting } = usePuppet()
+  return (
+    <HeaderButton
+      icon="highlight"
+      label="Highlight on hover"
+      isPressed={isHighlighting}
+      onClick={() => setHighlighting(!isHighlighting)}
+    />
+  )
+}
+
+export function SaveButton({ session }: { session: FileSession }) {
+  return (
+    <button
+      type="button"
+      className="button"
+      title="Save (⌘S)"
+      onClick={() => void session.save()}
+    >
+      Save
+    </button>
+  )
+}
+
+export function NoticeBar({
   session,
   onClose,
 }: {
   session: FileSession
-  onClose: () => void
+  /** Only for a tab, which asks before it closes. */
+  onClose?: () => void
 }) {
   const { notice, readOnly } = useFile(session)
-  if (!notice) return readOnly && <p className="code-bar">{readOnly}</p>
+  if (!notice || (notice.kind === "closing" && !onClose)) {
+    return readOnly && <p className="code-bar">{readOnly}</p>
+  }
 
   if (notice.kind === "closing") {
     return (
       <div className="code-bar" role="alert">
         <span>Save your changes before closing?</span>
         <BarButton label="Cancel" onClick={session.dismiss} />
-        <BarButton label="Discard" onClick={onClose} />
+        <BarButton label="Discard" onClick={() => onClose?.()} />
         <BarButton
           label="Save"
           onClick={async () => {
-            if (await session.save()) onClose()
+            if (await session.save()) onClose?.()
           }}
         />
       </div>

@@ -41,14 +41,15 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Spacing           | Finds and adjusts gaps, margins, padding and spacers                 |
 | Props and State   | A control for each value, and the page follows right away            |
 | Force             | Holds a loading or error state open, or repeats a component          |
+| Code              | Edits the element's file next to it, and saves it with Cmd+S         |
 | Changes           | Undo edits, save them to your code, or use Copy Prompt               |
 | Copy              | Copies the selected element and where it is in your code             |
-| View file         | Edits a component's file on the page, and saves it with Cmd+S        |
-| Highlight         | In a file's tab, hovering code outlines and shows what it made       |
-| Cmd+click         | In a file's tab, opens the file that defines the component           |
+| View file         | Opens that file in a larger window, with the same edits              |
+| Highlight         | Hovering code outlines and shows what it made on the page            |
+| Cmd+click         | In code, opens the file that defines the component                   |
 | Open in editor    | Goes to the exact line in Cursor, VS Code, WebStorm, Windsurf or Zed |
 
-The panel has two levels. **Tree** and **Changes** are about the whole page. The header names the element you selected, and between those two are its own **Spacing**, **Props**, **State** and **Force** sections. Click a title to fold its section.
+The panel has two levels. **Tree** and **Changes** are about the whole page. The header names the element you selected, and between those two are its own **Spacing**, **Props**, **State**, **Force** and **Code** sections. Click a title to fold its section.
 
 ### Inspect spacing
 

@@ -292,7 +292,7 @@ h2 {
 }
 
 /* Above the header's own hit area. */
-.section-header > .icon-button {
+.section-header > :is(.icon-button, .button) {
   position: relative;
   z-index: 1;
 }
@@ -751,6 +751,39 @@ button {
   }
 }
 
+/* The same block as the controls. Opaque, since code scrolls under the line
+   numbers. */
+.code-preview {
+  --surface: #2c2c2d;
+  display: flex;
+  flex-direction: column;
+  height: 220px;
+  overflow: clip;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.code-preview .code {
+  border: 0;
+}
+
+.code-preview .code-bar {
+  flex-wrap: wrap;
+  padding: 6px 6px 6px 10px;
+}
+
+.code-preview .cm-editor .cm-scroller {
+  font-size: 11px;
+}
+
+.code-preview .cm-editor .cm-lineNumbers .cm-gutterElement {
+  padding: 0 6px 0 10px;
+}
+
+.code-preview .code-note {
+  border: 0;
+}
+
 .code-bar {
   display: flex;
   flex: none;
@@ -765,6 +798,11 @@ button {
 .code-bar span {
   flex: 1;
   color: var(--text);
+}
+
+/* The buttons go below the message, which has little room next to them. */
+.code-preview .code-bar span {
+  flex-basis: 100%;
 }
 
 .code-bar .button {

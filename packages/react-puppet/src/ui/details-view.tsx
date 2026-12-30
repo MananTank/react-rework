@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import type { Details, Field, Force } from "../engine/inspect.ts"
 import { preview } from "../engine/inspect.ts"
 import { usePuppet } from "../store.ts"
+import { CodeSection } from "./code-section.tsx"
 import type { Range } from "./controls/numbers.ts"
 import { Segmented } from "./controls/segmented.tsx"
 import { Select } from "./controls/select.tsx"
@@ -19,48 +20,52 @@ const SHORT_LABEL = 8
 
 /** Everything about the selected element, apart from what's about the page. */
 export function DetailsView() {
-  const { selected, details, isSettled, spacing } = usePuppet()
+  const { selected, details, visit, isSettled, spacing } = usePuppet()
   if (!selected || !details) return null
   const { props, states, loading, error, instances } = details
   const hasForce = !!loading.set || !!error.set || !!instances
-  const isEmpty = !spacing && !props.length && !states.length && !hasForce
+  const { location } = selected
+  // The source may still be read for more.
+  const hasCode = !!location || !isSettled
+  const isEmpty =
+    !spacing && !props.length && !states.length && !hasForce && !hasCode
 
   return (
     <div className="details" role="group" aria-label={selected.name}>
-      {/* A slider keeps the range it started with, so each gets its own. */}
-      <div key={selected.id} className="details-sections">
-        {spacing && <SpacingSection reading={spacing} />}
-        {props.length > 0 && (
-          <Section name="Props">
-            <Fields fields={props} />
-          </Section>
-        )}
-        {states.length > 0 && (
-          <Section name="State">
-            <Fields fields={states} />
-          </Section>
-        )}
-        {hasForce && (
-          <Section name="Force">
-            <div className="controls">
-              <ForceRow
-                label="Loading"
-                force={loading}
-                missing="No Suspense fallback above"
-              />
-              <ForceRow
-                label="Error"
-                force={error}
-                missing="No error boundary above"
-              />
-              {instances && <InstancesRow instances={instances} />}
-            </div>
-          </Section>
-        )}
-        {/* The source may still be read for more. */}
-        {isEmpty && isSettled && (
-          <p className="details-empty">Nothing to change here.</p>
-        )}
+      <div className="details-sections">
+        {/* A slider keeps the range it started with, so each gets its own. */}
+        <Fragment key={selected.id}>
+          {spacing && <SpacingSection reading={spacing} />}
+          {props.length > 0 && (
+            <Section name="Props">
+              <Fields fields={props} />
+            </Section>
+          )}
+          {states.length > 0 && (
+            <Section name="State">
+              <Fields fields={states} />
+            </Section>
+          )}
+          {hasForce && (
+            <Section name="Force">
+              <div className="controls">
+                <ForceRow
+                  label="Loading"
+                  force={loading}
+                  missing="No Suspense fallback above"
+                />
+                <ForceRow
+                  label="Error"
+                  force={error}
+                  missing="No error boundary above"
+                />
+                {instances && <InstancesRow instances={instances} />}
+              </div>
+            </Section>
+          )}
+        </Fragment>
+        {hasCode && <CodeSection visit={visit} location={location} />}
+        {isEmpty && <p className="details-empty">Nothing to change here.</p>}
       </div>
     </div>
   )
