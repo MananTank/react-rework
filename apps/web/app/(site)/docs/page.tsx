@@ -49,6 +49,11 @@ export default function Page() {
           dots on a row open its menu.
         </Text>
         <Text>
+          The copy button in the header copies the selected element, the
+          components it’s in and their lines in your code. Paste it into a
+          coding assistant to point at that element.
+        </Text>
+        <Text>
           Click a section’s title to fold it. Fold Tree to give the selected
           element more room.
         </Text>

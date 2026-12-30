@@ -42,6 +42,7 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Props and State   | A control for each value, and the page follows right away            |
 | Force             | Holds a loading or error state open, or repeats a component          |
 | Changes           | Undo edits, save them to your code, or use Copy Prompt               |
+| Copy              | Copies the selected element and where it is in your code             |
 | View file         | Edits a component's file on the page, and saves it with Cmd+S        |
 | Highlight         | In a file's tab, hovering code outlines and shows what it made       |
 | Cmd+click         | In a file's tab, opens the file that defines the component           |

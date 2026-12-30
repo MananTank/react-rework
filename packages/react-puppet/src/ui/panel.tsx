@@ -1,3 +1,4 @@
+import { referenceTo } from "../engine/reference.ts"
 import {
   close,
   closeSettings,
@@ -6,6 +7,7 @@ import {
   usePuppet,
 } from "../store.ts"
 import { ChangesView } from "./changes-view.tsx"
+import { CopyIconButton } from "./copy-button.tsx"
 import { DetailsView } from "./details-view.tsx"
 import { HeaderButton } from "./header-button.tsx"
 import { Section } from "./section.tsx"
@@ -24,6 +26,14 @@ export function Panel() {
           onClick={startPicking}
         />
         <h2>{selected?.name ?? "React Puppet"}</h2>
+        {selected && (
+          <CopyIconButton
+            // The next element isn't copied yet.
+            key={selected.id}
+            label="Copy for your agent"
+            text={() => referenceTo(selected)}
+          />
+        )}
         <HeaderButton
           icon="settings"
           label="Settings"
