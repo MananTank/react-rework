@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, useState } from "react"
-import { bringToFront, moveWindow, stopSpacing, usePuppet } from "../store.ts"
+import { bringToFront, moveWindow, usePuppet } from "../store.ts"
 import { DockButton } from "./dock-button.tsx"
 import { FloatingWindow } from "./floating-window.tsx"
 import type { Icon } from "./icons.tsx"
@@ -32,7 +32,7 @@ export function Surface({
   onPress: () => void
   children: ReactNode
 }) {
-  const { front, placements, spacing } = usePuppet()
+  const { front, placements, spacing, settings } = usePuppet()
   const placement = placements[id]
   const [isWindowShown, setIsWindowShown] = useState(isExpanded)
   if (isExpanded && !isWindowShown) setIsWindowShown(true)
@@ -67,12 +67,11 @@ export function Surface({
       isInFront={front === id}
       isExpanded={isExpanded}
       placement={placement}
+      minHeight={id === TREE && spacing && !settings ? 380 : 240}
       hasFocus={hasFocus}
       // The button follows, so the window shrinks toward a spot nearby.
       onMove={(point, dock) => moveWindow(id, { dock, point })}
       onCollapsed={(hadFocus) => {
-        // Keep the compact panel's size until it has shrunk into the button.
-        if (id === TREE && spacing) stopSpacing()
         setHasFocus(hadFocus)
         setIsWindowShown(false)
       }}

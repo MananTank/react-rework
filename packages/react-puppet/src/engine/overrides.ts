@@ -27,10 +27,10 @@ export type Change = {
       from: unknown
       to: unknown
     }
-  | { kind: "state"; from: unknown; to: unknown }
+  | { kind: "state"; fiberId: number; from: unknown; to: unknown }
   | { kind: "spacing"; source: Source; from: number; to: number }
-  | { kind: "loading" }
-  | { kind: "error" }
+  | { kind: "loading"; fiberId: number }
+  | { kind: "error"; fiberId: number }
   | { kind: "removed"; jsx: Jsx }
   | {
       kind: "instances"
@@ -260,6 +260,7 @@ export function setHookState(
     states.set(id, {
       kind: "state",
       id,
+      fiberId,
       label,
       component: nameOf(fiber),
       from,
@@ -327,6 +328,7 @@ export function setLoading(boundary: Fiber, isOn: boolean) {
   if (isOn) {
     suspended.set(id, {
       kind: "loading",
+      fiberId: id,
       id: `loading-${id}`,
       label: "Loading",
       component: "Suspense",
@@ -345,6 +347,7 @@ export function setErrored(boundary: Fiber, isOn: boolean) {
   if (isOn) {
     errored.set(id, {
       kind: "error",
+      fiberId: id,
       id: `error-${id}`,
       label: "Error",
       component: nameOf(boundary),

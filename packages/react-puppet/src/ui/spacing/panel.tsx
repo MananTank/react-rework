@@ -1,48 +1,30 @@
-import { createPortal } from "react-dom"
 import { hasDisk } from "../../engine/disk.ts"
 import { spacingEdits } from "../../engine/spacing/edits.ts"
 import type { Reading, Source } from "../../engine/spacing/geometry.ts"
 import {
-  close,
-  pinSpace,
+  dismissSpacing,
+  editSpacing,
+  resetSpacing,
   saveSpacing,
-  stopSpacing,
   usePuppet,
 } from "../../store.ts"
 import { Segmented } from "../controls/segmented.tsx"
 import { Slider } from "../controls/slider.tsx"
 import { HeaderButton } from "../header-button.tsx"
+import { Icon } from "../icons.tsx"
 import { CopyCss } from "./copy-css.tsx"
-import { SpacingHighlight } from "./highlight.tsx"
-import { spacingStyles } from "./styles.ts"
-import { useInspection } from "./use-inspection.ts"
+import { SpacingSummary } from "./summary.tsx"
 
-export default function SpacingPanel({
-  root,
-  pinned,
-}: {
-  root: ShadowRoot
-  pinned: Reading | null
-}) {
-  const { changes, isOpen } = usePuppet()
-  const { reading, change, reset } = useInspection(
-    isOpen ? root.host : null,
-    pinned
-  )
+export function SpacingPanel({ reading }: { reading: Reading }) {
+  const { changes } = usePuppet()
   const changed = changes.some((change) => change.kind === "spacing")
   return (
-    <>
-      <style>{spacingStyles}</style>
-      {isOpen &&
-        reading &&
-        createPortal(<SpacingHighlight reading={reading} />, root)}
+    <section className="spacing-panel" aria-label="Spacing">
       <header>
-        <HeaderButton
-          icon="back"
-          label="Back to components"
-          onClick={stopSpacing}
-        />
-        <h2>Spacing</h2>
+        <h2>
+          <Icon name="spacing" />
+          Spacing
+        </h2>
         {changed && (
           <>
             <CopyCss />
@@ -56,100 +38,48 @@ export default function SpacingPanel({
                 Save
               </button>
             )}
-            <HeaderButton icon="undo" label="Reset spacing" onClick={reset} />
+            <HeaderButton
+              icon="undo"
+              label="Reset spacing"
+              onClick={resetSpacing}
+            />
           </>
         )}
-        <HeaderButton icon="close" label="Collapse" onClick={close} />
+        <HeaderButton
+          icon="close"
+          label="Dismiss spacing"
+          onClick={dismissSpacing}
+        />
       </header>
-      <div className="spacing-panel">
-        {reading ? (
-          <>
-            <div className="spacing-summary">
-              <span>{reading.space.kind}</span>
-              <span>
-                {reading.text?.fontSize
-                  ? `${round(reading.size / reading.text.fontSize)}×`
-                  : `${round(reading.size)}px`}
-              </span>
-            </div>
-            {reading.space.sources.map((source, index) => (
-              <SourceControl
-                key={`${index}-${source.property}-${source.initial}`}
-                source={source}
-                value={reading.values[index]}
-                fontSize={reading.text?.fontSize}
-                change={(value) => change(index, value)}
-              />
-            ))}
-            {reading.text && (
-              <p>
-                {reading.text.count}{" "}
-                {reading.text.count === 1 ? "line" : "lines"} ·{" "}
-                {round(reading.text.fontSize)}px font ·{" "}
-                {round(reading.size - reading.text.fontSize)}px leading
-              </p>
-            )}
-            {reading.hint && <p>{reading.hint}</p>}
-            {pinned ? (
-              <button
-                type="button"
-                className="button"
-                title="Unpin (Esc)"
-                onClick={() => pinSpace(null)}
-              >
-                Unpin
-              </button>
-            ) : (
-              <p>
-                Click the highlighted {reading.text ? "text" : "space"} to pin
-                it.
-              </p>
-            )}
-          </>
-        ) : (
-          <p>
-            <span className="spacing-mouse">
-              Hover over a gap or text, then click to pin it.
-            </span>
-            <span className="spacing-touch">
-              Tap a gap or text to adjust its spacing.
-            </span>
-          </p>
-        )}
+      <div className="spacing-body">
+        <div className="spacing-summary">
+          <SpacingSummary reading={reading} />
+        </div>
+        {reading.space.sources.map((source, index) => (
+          <SourceControl
+            key={`${index}-${source.property}-${source.initial}`}
+            source={source}
+            value={reading.values[index]}
+          />
+        ))}
+        {reading.hint && <p>{reading.hint}</p>}
       </div>
-    </>
+    </section>
   )
 }
 
-const round = (value: number) => Math.round(value * 100) / 100
 const sizing = [
   { value: false, label: "Auto" },
   { value: true, label: "Fixed" },
 ]
 
-function SourceControl({
-  source,
-  value,
-  fontSize,
-  change,
-}: {
-  source: Source
-  value: number
-  fontSize?: number
-  change: (value: number | null) => void
-}) {
+function SourceControl({ source, value }: { source: Source; value: number }) {
   const { element, property, initial, origin } = source
   const automatic =
     source.autoMargin || source.freezeFlex || source.distribution
-  const min = fontSize
-    ? Math.min(initial, Math.floor(fontSize * 0.75))
-    : initial < 0
-      ? -Math.max(64, -initial * 2)
-      : 0
-  const max = fontSize
-    ? Math.ceil(Math.max(initial * 1.5, fontSize * 2.5, value))
-    : Math.max(64, Math.ceil(initial / 32) * 64, Math.ceil(value))
-  const step = fontSize || !Number.isInteger(initial) ? 0.1 : 1
+  const min = initial < 0 ? -Math.max(64, -initial * 2) : 0
+  const max = Math.max(64, Math.ceil(initial / 32) * 64, Math.ceil(value))
+  const step = Number.isInteger(initial) ? 1 : 0.1
   return (
     <div>
       <div className="controls">
@@ -161,7 +91,7 @@ function SourceControl({
           range={{ min, max, step }}
           onChange={(next) => {
             if (next !== undefined && Number.isFinite(next))
-              change(Math.max(min, next))
+              editSpacing(source, Math.max(min, next))
           }}
         />
         {automatic && (
@@ -169,14 +99,15 @@ function SourceControl({
             label="Sizing"
             options={sizing}
             value={spacingEdits.has(source)}
-            onChange={(fixed) => change(fixed ? value : null)}
+            onChange={(fixed) => editSpacing(source, fixed ? value : null)}
           />
         )}
       </div>
-      {origin && (
-        <div className="spacing-origin" title={origin.detail}>
-          <span>{origin.label}</span>
-          {origin.value && <span>{origin.value}</span>}
+      {(origin || source.instances) && (
+        <div className="spacing-origin" title={origin?.detail}>
+          {origin && <span>{origin.label}</span>}
+          {origin?.value && <span>{origin.value}</span>}
+          {source.instances && <span>{source.instances.length} instances</span>}
         </div>
       )}
     </div>

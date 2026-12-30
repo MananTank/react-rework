@@ -1,33 +1,123 @@
-import { useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  contains,
+  inspect,
+  measure,
+  type Reading,
+} from "../engine/spacing/geometry.ts"
+import { withInstances } from "../engine/spacing/instances.ts"
 import { hostNodes, type TreeNode } from "../engine/tree.ts"
-import { hoverElement, pickElement, usePuppet } from "../store.ts"
+import {
+  dismissSpacing,
+  hoverElement,
+  pickElement,
+  usePuppet,
+} from "../store.ts"
+import type { Point } from "./placement.ts"
+import { SpacingHighlight } from "./spacing/highlight.tsx"
+import { useInspection } from "./spacing/use-inspection.ts"
 
-/** Covers the page while picking, so clicks choose instead of clicking. */
 export function Picker({ host }: { host: Element }) {
-  const { isPicking, hovered, tree } = usePuppet()
+  const { isPicking, hovered, spacing, settings } = usePuppet()
+  useInspection(spacing?.space)
+  if (isPicking) return <PickingLayer host={host} />
+  if (hovered.length) return <Highlights nodes={hovered} />
+  if (spacing && !settings)
+    return <SpacingHighlight reading={spacing} onDismiss={dismissSpacing} />
+  return null
+}
 
-  const elementAt = (event: React.PointerEvent | React.MouseEvent) =>
-    document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .find((element) => element !== host) ?? null
+function hit(host: Element, point: Point) {
+  const element = document
+    .elementsFromPoint(point.x, point.y)
+    .find((element) => element !== host)
+  const space = element instanceof HTMLElement ? inspect(element, point) : null
+  const reading = space && measure(space)
+  return {
+    element: element ?? null,
+    reading: reading?.rect && contains(reading.rect, point) ? reading : null,
+  }
+}
+
+/** One layer intercepts both kinds of picks so the page never hears a click. */
+function PickingLayer({ host }: { host: Element }) {
+  const { hovered, tree } = usePuppet()
+  const [preview, setPreview] = useState<Reading | null>(null)
+  const touch = useRef<Point | null>(null)
+  const pointer = useRef<Point | null>(null)
+  const frame = useRef(0)
+
+  const schedule = useCallback(
+    (animate: boolean) => {
+      if (frame.current || !pointer.current) return
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0
+        if (!pointer.current) return
+        const { element, reading } = hit(host, pointer.current)
+        setPreview(reading && { ...reading, animate })
+        void hoverElement(reading ? null : element)
+        if (reading && tree) {
+          void withInstances(tree, reading.space).then((space) => {
+            if (!space.sources.some((source) => source.instances)) return
+            const next = { ...measure(space), animate }
+            setPreview((current) =>
+              current?.space === reading.space ? next : current
+            )
+          })
+        }
+      })
+    },
+    [host, tree]
+  )
+
+  useEffect(() => {
+    const reposition = () => schedule(false)
+    reposition()
+    window.addEventListener("scroll", reposition, true)
+    window.addEventListener("resize", reposition)
+    return () => {
+      cancelAnimationFrame(frame.current)
+      frame.current = 0
+      window.removeEventListener("scroll", reposition, true)
+      window.removeEventListener("resize", reposition)
+    }
+  }, [schedule])
 
   return (
     <>
-      {isPicking && (
-        <div
-          className="picker"
-          data-loading={!tree || undefined}
-          // Taking focus would close whatever the page has open.
-          onMouseDown={(event) => event.preventDefault()}
-          onPointerMove={(event) => void hoverElement(elementAt(event))}
-          onPointerLeave={() => void hoverElement(null)}
-          onClick={(event) => {
-            const element = elementAt(event)
-            if (element) void pickElement(element)
-          }}
-        />
+      <div
+        className="picker"
+        data-loading={!tree || undefined}
+        // Taking focus would close whatever the page has open.
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerDown={(event) => {
+          // A tap in a narrow gutter can be redirected to a nearby button.
+          touch.current =
+            event.pointerType === "touch"
+              ? { x: event.clientX, y: event.clientY }
+              : null
+        }}
+        onPointerMove={(event) => {
+          if (event.pointerType === "touch") return
+          pointer.current = { x: event.clientX, y: event.clientY }
+          schedule(true)
+        }}
+        onPointerLeave={() => {
+          pointer.current = null
+          setPreview(null)
+          void hoverElement(null)
+        }}
+        onClick={(event) => {
+          const point = touch.current ?? { x: event.clientX, y: event.clientY }
+          const { element, reading } = hit(host, point)
+          if (element) void pickElement(element, reading?.space ?? null)
+        }}
+      />
+      {preview ? (
+        <SpacingHighlight reading={preview} />
+      ) : (
+        hovered.length > 0 && <Highlights nodes={hovered} />
       )}
-      {hovered.length > 0 && <Highlights nodes={hovered} />}
     </>
   )
 }
@@ -68,7 +158,7 @@ function Highlights({ nodes }: { nodes: TreeNode[] }) {
           <span className="highlight-label">
             {name}
             {location && (
-              <span className="highlight-file">
+              <span>
                 {location.file.split("/").at(-1)}:{location.line}
               </span>
             )}

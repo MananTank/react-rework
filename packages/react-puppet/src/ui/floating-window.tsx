@@ -28,8 +28,6 @@ import {
 const BASE_LEVEL = 3
 const DRAG_THRESHOLD = 4
 const EDGE = 8
-/** However low it's dropped, this much of the window stays usable. */
-const MIN_HEIGHT = 240
 const MORPH: KeyframeAnimationOptions = {
   duration: 300,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -46,6 +44,7 @@ export function FloatingWindow({
   isInFront,
   isExpanded,
   placement,
+  minHeight,
   hasFocus,
   onMove,
   onCollapsed,
@@ -62,6 +61,8 @@ export function FloatingWindow({
   isInFront: boolean
   isExpanded: boolean
   placement: Placement
+  /** However low it's dropped, this much of the window stays usable. */
+  minHeight: number
   hasFocus: boolean
   /** `dock` puts the button near the window's closest top corner. */
   onMove: (point: Point, dock: Dock) => void
@@ -128,7 +129,7 @@ export function FloatingWindow({
     const y = event.clientY - at.y
     if (!at.hasMoved && Math.hypot(x, y) < DRAG_THRESHOLD) return
     at.hasMoved = true
-    const next = keepOnScreen(at.rect, x, y)
+    const next = keepOnScreen(at.rect, x, y, minHeight)
     event.currentTarget.style.translate = `${next.x - at.rect.left}px ${next.y - at.rect.top}px`
   }
 
@@ -137,7 +138,12 @@ export function FloatingWindow({
     drag.current = null
     if (!at?.hasMoved) return
     const { rect } = at
-    const next = keepOnScreen(rect, event.clientX - at.x, event.clientY - at.y)
+    const next = keepOnScreen(
+      rect,
+      event.clientX - at.x,
+      event.clientY - at.y,
+      minHeight
+    )
     const isLeft =
       next.x + rect.width / 2 < document.documentElement.clientWidth / 2
     const left = isLeft ? next.x : next.x + rect.width - BUTTON_SIZE
@@ -153,7 +159,7 @@ export function FloatingWindow({
       aria-label={label}
       tabIndex={-1}
       style={{
-        ...windowStyle(id, placement),
+        ...windowStyle(id, placement, minHeight),
         zIndex: BASE_LEVEL + Number(isInFront),
       }}
       // Taking focus would close whatever the page has open.
@@ -182,33 +188,44 @@ export function FloatingWindow({
   )
 }
 
-function windowStyle(id: WindowId, { dock, point }: Placement): CSSProperties {
+function windowStyle(
+  id: WindowId,
+  { dock, point }: Placement,
+  minHeight: number
+): CSSProperties {
   const { width, height } = SIZES[id]
+  const top = `clamp(${EDGE}px, ${point?.y ?? 0}px, max(${EDGE}px, 100dvh - ${minHeight + EDGE}px))`
   const size = {
+    maxHeight: "var(--panel-limit)",
     "--panel-width": `min(${width}px, 100vw - ${CORNER * 2}px)`,
     "--panel-height": `${height}px`,
+    "--panel-limit": point
+      ? `calc(100dvh - ${EDGE}px - ${top})`
+      : `calc(100dvh - ${CORNER * 2}px)`,
   }
   if (!point) {
     return {
       ...size,
       [dock.x < 0.5 ? "left" : "right"]: CORNER,
       [dock.y < 0.5 ? "top" : "bottom"]: CORNER,
-      maxHeight: `calc(100% - ${CORNER * 2}px)`,
     }
   }
   // In CSS, so a smaller window pushes it back in by itself.
-  const top = `clamp(${EDGE}px, ${point.y}px, max(${EDGE}px, 100% - ${MIN_HEIGHT + EDGE}px))`
   return {
     ...size,
     left: `clamp(${EDGE}px, ${point.x}px, max(${EDGE}px, 100% - var(--panel-width) - ${EDGE}px))`,
     top,
-    maxHeight: `calc(100% - ${EDGE}px - ${top})`,
   }
 }
 
-function keepOnScreen(rect: DOMRect, x: number, y: number): Point {
+function keepOnScreen(
+  rect: DOMRect,
+  x: number,
+  y: number,
+  minHeight: number
+): Point {
   const right = document.documentElement.clientWidth - rect.width - EDGE
-  const bottom = window.innerHeight - MIN_HEIGHT - EDGE
+  const bottom = window.innerHeight - minHeight - EDGE
   return {
     x: Math.max(EDGE, Math.min(right, rect.left + x)),
     y: Math.max(EDGE, Math.min(bottom, rect.top + y)),

@@ -27,7 +27,7 @@ export default function Page() {
 
       <Section
         id="pick"
-        text="Press the crosshair at the top of the panel, then click anything on the page. The tree opens at that element."
+        text="Press the crosshair at the top of the panel. Click a blue outline to select an element or a striped area to inspect its spacing."
       >
         <Notes
           notes={[
@@ -74,22 +74,24 @@ export default function Page() {
 
       <Section
         id="spacing"
-        text="Choose Spacing at the top of the panel. Point at a gap to see what made it, including the CSS selector or Tailwind class when available. Click or tap to pin it and drag a slider to change it."
+        text="Use the crosshair to pick a gap, margin, padding or spacer. The tree selects the element responsible for the space. A panel below the tree shows its controls and the CSS selector or Tailwind class when available."
       >
         <Text>
-          Lighter stripes mark other gaps that share the same rule. Pick text to
-          adjust line height. For an auto margin or a growing spacer, switch
-          between Auto and Fixed to try a pixel value.
+          Lighter stripes mark other spaces the same code controls. Drag a
+          slider to update all of them together. The panel shows how many
+          instances share the edit. For an auto margin or a growing spacer,
+          switch between Auto and Fixed to try a pixel value.
         </Text>
         <Text>
-          Click the same space again or press Escape to unpin it. The back arrow
-          returns to the tree.
+          Click the same space again or press Escape to dismiss the spacing
+          panel. The element stays selected in the tree.
         </Text>
         <Text>
           Save in the spacing panel writes just your spacing edits. It updates
           matching Tailwind classes or sets a local style on the JSX element.
-          Changes shows where the edits went and asks before updating shared
-          code. If the source can’t be edited, Copy CSS gives you the overrides.
+          Changes shows where the edits went and asks for confirmation if they
+          also affect uses outside the preview. If the source can’t be edited,
+          Copy CSS gives you the overrides.
         </Text>
       </Section>
 
@@ -133,6 +135,11 @@ export default function Page() {
         id="undo"
         text="The Changes tab lists everything you changed. Undo one, or all of them at once. Reloading the page also brings everything back."
       >
+        <Text>
+          Choose Copy Prompt to paste your pending changes into a coding
+          assistant. It includes the affected components and source locations
+          when available. Copying leaves your files and preview untouched.
+        </Text>
         <Text>
           Files you saved are different: those edits are in your project. Undo
           them in the file, or with Git.

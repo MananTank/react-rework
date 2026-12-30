@@ -66,7 +66,7 @@ function indexRules(sheets: CSSStyleSheet[]) {
             : `:is(${parent}) ${selector}`
         }
         const keys = Array.from(rule.style).filter((name) =>
-          /^(margin-|padding-|row-gap|column-gap|line-height|(min-)?(height|width)|inline-size|block-size|flex-basis|flex-grow|justify-content|align-content|align-items|justify-items)/.test(
+          /^(margin-|padding-|row-gap|column-gap|(min-)?(height|width)|inline-size|block-size|flex-basis|flex-grow|justify-content|align-content|align-items|justify-items)/.test(
             name
           )
         )
@@ -206,23 +206,6 @@ export function createOriginLookup() {
       const alignment = lookup({ ...source, property: source.centeredBy })
       if (!own) return alignment
       if (alignment && !own.value) return { ...own, value: alignment.label }
-    }
-    if (source.property !== "line-height" || (own && own.value !== "inherit"))
-      return own
-    // The edit stays local to the text block even when the rule is inherited.
-    for (
-      let parent = source.element.parentElement;
-      parent;
-      parent = parent.parentElement
-    ) {
-      const origin = lookup({ ...source, element: parent })
-      if (origin && origin.value !== "inherit")
-        return {
-          ...origin,
-          value: `from ${parent.localName}`,
-          utility: false,
-          important: false,
-        }
     }
     return own
   }

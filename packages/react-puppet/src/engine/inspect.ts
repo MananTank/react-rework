@@ -189,6 +189,14 @@ function flatten(
   write: (path: Path, value: unknown) => void,
   depth = 0
 ) {
+  // Lazy children and portals look like plain objects, but their fields belong
+  // to React. Only named JSX props (like an icon) get an element preview.
+  if (
+    isReactObject(value) &&
+    (path[0] === "children" || !isValidElement(value))
+  ) {
+    return
+  }
   const children = depth < MAX_DEPTH ? nested(value) : null
   if (children) {
     for (const [key, child] of children) {
@@ -204,6 +212,8 @@ function flatten(
     }
     return
   }
+  // A child list too large to expand is already visible in the tree.
+  if (path[0] === "children" && Array.isArray(value)) return
   fields.push({
     id: `${label}-${path.join(".")}`,
     label,
@@ -212,6 +222,14 @@ function flatten(
     options: hint?.options ?? [],
     set: (next) => write(path, next),
   })
+}
+
+function isReactObject(value: unknown) {
+  if (typeof value !== "object" || value === null || !("$$typeof" in value)) {
+    return false
+  }
+  const tag = value.$$typeof
+  return typeof tag === "symbol" && Symbol.keyFor(tag)?.startsWith("react.")
 }
 
 function nested(value: unknown): [string | number, unknown][] | null {

@@ -5,12 +5,14 @@ import type { Change } from "../engine/overrides.ts"
 import type { CodeSpot, Use } from "../server/protocol.ts"
 import type { Outcome } from "../engine/save-changes.ts"
 import {
+  changesPrompt,
   saveChanges,
   undoChange,
   undoEverything,
   usePuppet,
   viewFile,
 } from "../store.ts"
+import { CopyButton } from "./copy-button.tsx"
 import { Icon } from "./icons.tsx"
 import { CopyCss } from "./spacing/copy-css.tsx"
 
@@ -49,6 +51,7 @@ export function ChangesView() {
             Undo all
           </button>
           {changes.some((change) => change.kind === "spacing") && <CopyCss />}
+          <CopyButton label="Copy Prompt" text={changesPrompt} />
           {hasDisk && (
             <button
               type="button"
@@ -83,6 +86,9 @@ function ChangeText({ change, outcome }: ChangeTextProps) {
         {change.kind === "spacing"
           ? ` → ${change.to}px`
           : "to" in change && ` → ${preview(change.to)}`}
+        {change.kind === "spacing" &&
+          change.source.instances &&
+          ` · ${change.source.instances.length} instances`}
       </p>
       {outcome && (
         <p

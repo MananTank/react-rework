@@ -4,10 +4,12 @@ import type {
   ChangeResult,
   Plan,
   PlanRequest,
+  SpacingSite,
   Use,
 } from "../protocol.ts"
 import {
   type Disk,
+  type Code,
   type Edit,
   meet,
   openCode,
@@ -40,6 +42,17 @@ type LeftOut = {
 
 /** Works out how to write changes into the code, without writing any yet. */
 export function planChanges(request: PlanRequest, disk: Disk): Plan {
+  if (request.preview) {
+    const code = openCode(onceEach(disk))
+    const [first, ...rest] = request.preview
+    const edits = first && spacingEditsAt(first, code)
+    const matches = edits?.length
+      ? rest.flatMap((candidate, i) =>
+          matchesEdits(candidate, edits, code) ? [i + 1] : []
+        )
+      : []
+    return { results: {}, files: {}, matches }
+  }
   const leftOut: LeftOut = { problems: new Map(), shared: new Map() }
   const { problems, shared } = leftOut
   const once = onceEach(disk)
@@ -227,7 +240,15 @@ function tryPlan(
     )
     if (together.some(([id]) => confirmed.includes(id))) continue
     const all = together.flatMap(([, others]) => others)
-    const uses = usesOf(edits, all, code)
+    // Recheck the actual writes. A preview is never blanket confirmation
+    // for another branch, an unmounted caller or a newly changed file.
+    const previewed =
+      change.kind === "spacing"
+        ? change.previewed?.flatMap(
+            (site) => matchesEdits(site, edits, code) ?? []
+          )
+        : undefined
+    const uses = usesOf(edits, all, code, previewed)
     if (uses.length > 0) reach.set(id, uses)
   }
   if (reach.size > 0) {
@@ -308,6 +329,26 @@ const isSame = (a: Span, b: Span) =>
   a.start === b.start &&
   a.end === b.end &&
   a.text === b.text
+
+function spacingEditsAt({ jsx, writes }: SpacingSite, code: Code) {
+  try {
+    const site = code.sceneOf(jsx)
+    return writes.flatMap(({ path, from, to }) =>
+      writeProp(site, path, { from, to }, code)
+    )
+  } catch (error) {
+    if (error instanceof Refusal) return []
+    throw error
+  }
+}
+
+function matchesEdits(candidate: SpacingSite, edits: Edit[], code: Code) {
+  const other = spacingEditsAt(candidate, code)
+  return other.length === edits.length &&
+    other.every((edit) => edits.some((own) => isSame(edit, own)))
+    ? other
+    : null
+}
 
 /** Two copies can each have their own value for the same prop. */
 const isCopied = ({ only: a }: Step, b: Step["only"]) =>

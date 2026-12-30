@@ -26,9 +26,29 @@ class Edits {
 
   list() {
     for (const source of this.changes.keys()) {
-      if (!source.element.isConnected) this.restore(source)
+      if (!source.element.isConnected) {
+        const survivor = source.instances?.find((peer) => peer.isConnected)
+        if (survivor) source.element = survivor
+        else this.restore(source)
+      }
     }
     return [...this.changes.values()]
+  }
+
+  /** Carry the current slider value over when React adds or removes a row. */
+  regroup({ element, property, instances }: Source) {
+    const source = this.originals.get(element)?.get(property)?.source
+    const change = source && this.changes.get(source)
+    if (!source || !change) return
+    const before = source.instances ?? [source.element]
+    const next = instances ?? [element]
+    if (
+      before.length === next.length &&
+      before.every((peer, i) => peer === next[i])
+    )
+      return
+    this.restore(source)
+    this.apply({ ...source, element, instances }, change.to)
   }
 
   has({ element, property }: Source) {
@@ -43,7 +63,7 @@ class Edits {
   ): Source {
     const { element, property } = source
     const saved = this.originals.get(element)?.get(property)
-    if (saved) return saved.source
+    if (saved) return { ...saved.source, element }
     const origin = lookup(source)
     const autoMargin =
       property.startsWith("margin-") &&
@@ -52,10 +72,11 @@ class Edits {
     return { ...source, origin, autoMargin }
   }
 
-  apply(source: Source, value: number) {
+  apply(target: Source, value: number) {
+    // Re-selecting a different instance edits the same undoable change.
+    const source =
+      this.originals.get(target.element)?.get(target.property)?.source ?? target
     const { element, property, freezeFlex, distribution } = source
-    // Returning a slider to its starting value also restores the CSS rule.
-    // Automatic sizing can intentionally be frozen at its current size.
     if (
       value === source.initial &&
       !source.autoMargin &&
@@ -63,6 +84,23 @@ class Edits {
       !distribution
     )
       return this.restore(source)
+    for (const instance of source.instances ?? [element]) {
+      if (instance.isConnected) this.preview(instance, source, value)
+    }
+    this.changes.set(source, {
+      kind: "spacing",
+      source,
+      id: this.changes.get(source)?.id ?? `spacing-${this.nextId++}`,
+      component: element.localName,
+      label: property,
+      from: source.initial,
+      to: value,
+      undo: () => this.restore(source),
+    })
+  }
+
+  private preview(element: HTMLElement, source: Source, value: number) {
+    const { property, freezeFlex, distribution } = source
     let originals = this.originals.get(element)
     if (!originals) {
       originals = new Map()
@@ -86,16 +124,6 @@ class Edits {
       set("flex-basis", "auto")
     }
     set(property, `${value}px`)
-    this.changes.set(source, {
-      kind: "spacing",
-      source,
-      id: this.changes.get(source)?.id ?? `spacing-${this.nextId++}`,
-      component: element.localName,
-      label: property,
-      from: source.initial,
-      to: value,
-      undo: () => this.restore(source),
-    })
   }
 
   settle(change: ChangeOf<"spacing">) {
@@ -104,17 +132,21 @@ class Edits {
   }
 
   restore({ element, property }: Source) {
-    const properties = this.originals.get(element)
-    if (!properties) return
-    for (const [name, original] of properties) {
-      if (original.source.property !== property) continue
-      // Fast Refresh may already have replaced our preview with the saved value.
-      if (element.style.getPropertyPriority(name) === "important")
-        element.style.setProperty(name, original.value, original.priority)
-      this.changes.delete(original.source)
-      properties.delete(name)
+    const source = this.originals.get(element)?.get(property)?.source
+    if (!source) return
+    this.changes.delete(source)
+    for (const instance of source.instances ?? [element]) {
+      const properties = this.originals.get(instance)
+      if (!properties) continue
+      for (const [name, original] of properties) {
+        if (original.source !== source) continue
+        // Fast Refresh may already have replaced our preview with the saved value.
+        if (instance.style.getPropertyPriority(name) === "important")
+          instance.style.setProperty(name, original.value, original.priority)
+        properties.delete(name)
+      }
+      if (!properties.size) this.originals.delete(instance)
     }
-    if (!properties.size) this.originals.delete(element)
   }
 
   reset() {

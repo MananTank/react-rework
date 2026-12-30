@@ -1,5 +1,4 @@
 import type { Origin } from "./origin.ts"
-import { inspectText, measureText } from "./text.ts"
 
 // Hit-test the rendered boxes first. CSS only tells us which controls to
 // offer. It can't tell us the distance between two collapsed margins.
@@ -21,7 +20,6 @@ type Property =
   | `padding-${Side}`
   | "column-gap"
   | "row-gap"
-  | "line-height"
   | "height"
   | "width"
   | "min-height"
@@ -31,6 +29,8 @@ type Property =
 
 export type Source = {
   element: HTMLElement
+  /** Mounted elements reached by one source edit, including this element. */
+  instances?: HTMLElement[]
   property: Property
   initial: number
   origin?: Origin
@@ -46,7 +46,8 @@ export type Space = {
   sources: Source[]
   bounds: () => DOMRect
   gapIndex?: number
-  textLine?: number
+  /** The source under the pointer when several contribute to one space. */
+  owner?: HTMLElement
   hint?: string
 }
 
@@ -77,18 +78,6 @@ function source(element: HTMLElement, property: Property): Source {
 
 export function measure(space: Space) {
   let rect = space.bounds()
-  if (space.textLine !== undefined) {
-    const text = measureText(space.sources[0].element, space.textLine, rect)
-    return {
-      space,
-      text,
-      rect: text.rect,
-      related: [],
-      values: [text.height],
-      size: text.height,
-      hint: undefined,
-    }
-  }
   let hint = space.hint
   const { start, end, size: dimension } = axes[space.axis]
   // The pinned pair may stop sharing a flex line once an auto margin
@@ -126,9 +115,24 @@ export function measure(space: Space) {
       strip(space.axis, sum - rect[end], sum - rect[start], rect)
     )
   }
+  for (const source of space.sources) {
+    for (const peer of source.instances ?? []) {
+      if (peer === source.element || !peer.isConnected) continue
+      for (const rect of instanceRects(source, peer, space.axis)) {
+        if (
+          rect.width &&
+          rect.height &&
+          rect.bottom > 0 &&
+          rect.right > 0 &&
+          rect.left < innerWidth &&
+          rect.top < innerHeight
+        )
+          highlights.related.push(rect)
+      }
+    }
+  }
   return {
     space,
-    text: undefined,
     values,
     size: space.gapIndex === undefined ? size : values[0],
     hint,
@@ -152,6 +156,23 @@ export function contains(rect: DOMRect, point: Point) {
   )
 }
 
+function edgeRect(
+  element: HTMLElement,
+  axis: Axis,
+  side: Side,
+  kind: "margin" | "padding"
+) {
+  const box = element.getBoundingClientRect()
+  const sign = side === axes[axis].start ? 1 : -1
+  const border =
+    kind === "padding" ? pixels(element, `border-${side}-width`) : 0
+  const from = box[side] + sign * border
+  const to =
+    from +
+    sign * (kind === "margin" ? -1 : 1) * pixels(element, `${kind}-${side}`)
+  return strip(axis, Math.min(from, to), Math.max(from, to), box)
+}
+
 function edge(
   element: HTMLElement,
   point: Point,
@@ -162,19 +183,7 @@ function edge(
     for (const side of [start, end]) {
       const control = source(element, `${kind}-${side}`)
       if (control.initial <= 0) continue
-      const bounds = () => {
-        const box = element.getBoundingClientRect()
-        const sign = side === start ? 1 : -1
-        const border =
-          kind === "padding" ? pixels(element, `border-${side}-width`) : 0
-        const from = box[side] + sign * border
-        const to =
-          from +
-          sign *
-            (kind === "margin" ? -1 : 1) *
-            pixels(element, control.property)
-        return strip(axis, Math.min(from, to), Math.max(from, to), box)
-      }
+      const bounds = () => edgeRect(element, axis, side, kind)
       if (contains(bounds(), point)) {
         return {
           kind: kind === "padding" ? "Padding" : "Margin",
@@ -242,7 +251,8 @@ function textBounds(node: Node, container: HTMLElement) {
   const range = document.createRange()
   range.selectNodeContents(node)
   const rect = range.getBoundingClientRect()
-  const height = pixels(container, "line-height")
+  // A text item in a flex or grid button includes its full line box.
+  const height = parseFloat(getComputedStyle(container).lineHeight)
   if (!height || !rect.width || range.getClientRects().length !== 1) return rect
   return new DOMRect(
     rect.x,
@@ -438,7 +448,58 @@ function layoutGaps(
     : flexGaps(style, boxes, axis, content)
 }
 
-function gapHighlights(space: Space, active: DOMRect, gap: number) {
+// Each instance has its own layout. In particular a flex row can wrap
+// differently, and an auto margin or a spacer can have a different length.
+function instanceRects(
+  source: Source,
+  element: HTMLElement,
+  axis: Axis
+): DOMRect[] {
+  const { property, distribution, centeredBy } = source
+  const { gap, start, end } = axes[axis]
+  if (property.startsWith("margin-") || property.startsWith("padding-")) {
+    const kind = property.startsWith("margin-") ? "margin" : "padding"
+    return [
+      edgeRect(element, axis, property.endsWith(start) ? start : end, kind),
+    ]
+  }
+  if (property === gap) {
+    const box = element.getBoundingClientRect()
+    if (
+      box.bottom <= 0 ||
+      box.right <= 0 ||
+      box.top >= innerHeight ||
+      box.left >= innerWidth
+    )
+      return []
+    const peer = { ...source, element, instances: undefined }
+    const value =
+      distribution &&
+      getComputedStyle(element)
+        .getPropertyValue(distribution)
+        .startsWith("space-")
+        ? source.initial
+        : pixels(element, gap)
+    return gapHighlights({ axis, sources: [peer] }, null, value).related
+  }
+  if (centeredBy) {
+    const box = contentBox(element)
+    const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+    point[axis] = box[start]
+    const match = centered(element, flowChildren(element), point)
+    if (!match || match.axis !== axis) return []
+    const { rect, related } = measure(match)
+    return rect ? [rect, ...related] : related
+  }
+  const empty = spacer(element)
+  return empty ? [empty.bounds()] : []
+}
+
+function gapHighlights(
+  space: Pick<Space, "sources" | "axis" | "gapIndex">,
+  active: DOMRect | null,
+  gap: number
+) {
   const { element, property } = space.sources[0]
   const { axis } = space
   const related: DOMRect[] = []
@@ -574,12 +635,24 @@ function between(
     }
   }
   if (!sources.length || (nearest > 0 && gapIndex === undefined)) return null
+  // Prefer the winning collapsed margin. Otherwise use the item at the
+  // pointer's edge, falling back to the container in the shared gutter.
+  const owner = collapsed
+    ? sources.reduce((a, b) => (a.initial >= b.initial ? a : b))
+    : sources.find(
+        ({ property, initial }) =>
+          (property === `margin-${end}` &&
+            point[axis] < before.rect[end] + initial) ||
+          (property === `margin-${start}` &&
+            point[axis] >= after.rect[start] - initial)
+      )
   const a = before.bounds
   const b = after.bounds
   return {
     kind,
     axis,
     sources,
+    owner: owner?.element,
     gapIndex,
     hint: collapsed ? "The larger margin sets the gap." : undefined,
     bounds() {
@@ -626,8 +699,6 @@ function centered(
   const flex = style.display.includes("flex")
   if (!flex && !style.display.includes("grid")) return null
   const content = contentBox(element)
-  const icon = element.querySelector("svg")
-  const overIcon = icon && contains(icon.getBoundingClientRect(), point)
   let nearest = Infinity
   let match: Space | null = null
   for (const axis of directions) {
@@ -651,7 +722,7 @@ function centered(
     const trailing = content[end] - last
     if (Math.min(leading, trailing) < 0.5 || Math.abs(leading - trailing) > 1)
       continue
-    if (!overIcon && point[axis] >= first && point[axis] < last) continue
+    if (point[axis] >= first && point[axis] < last) continue
     const before = point[axis] <= (first + last) / 2
     const distance = before
       ? point[axis] - content[start]
@@ -692,8 +763,7 @@ export function inspect(element: HTMLElement, point: Point): Space | null {
   if (!element.children.length) {
     const empty = spacer(element)
     if (empty) return empty
-    if (!/flex|grid/.test(getComputedStyle(element).display))
-      return inspectText(element, point)
+    if (!/flex|grid/.test(getComputedStyle(element).display)) return null
   }
   const boxes = flowChildren(element)
   // A spacer can opt out of pointer events or have zero cross-axis size.
@@ -718,5 +788,5 @@ export function inspect(element: HTMLElement, point: Point): Space | null {
     const margin = edge(child, point, "margin")
     if (margin) return margin
   }
-  return inspectText(element, point) ?? centered(element, boxes, point)
+  return centered(element, boxes, point)
 }

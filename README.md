@@ -38,10 +38,10 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 | Tab or action   | What it's for                                                        |
 | --------------- | -------------------------------------------------------------------- |
 | Tree            | Every component and element on the page, server components included  |
-| Spacing         | Finds and adjusts the CSS behind a gap or a line of text             |
+| Spacing         | Finds and adjusts gaps, margins, padding and spacers                 |
 | Props and State | A control for each value, and the page follows right away            |
 | Force           | Holds a loading or error state open, or repeats a component          |
-| Changes         | Undoes changes, or saves them into your code. Shared code asks first |
+| Changes         | Undo edits, save them to your code, or use Copy Prompt               |
 | View file       | Edits a component's file on the page, and saves it with Cmd+S        |
 | Highlight       | In a file's tab, hovering code outlines and shows what it made       |
 | Cmd+click       | In a file's tab, opens the file that defines the component           |
@@ -49,9 +49,11 @@ Restart the dev server, and a round button shows up in the corner of your page. 
 
 ### Inspect spacing
 
-Choose **Spacing** at the top of the panel. Hover over a gap or text, then click or tap to pin it. Drag a slider to try a new value. Click the same space again or press Escape to unpin it.
+Use the **crosshair** to pick an element or a space. Click or tap a striped area to select the element responsible for the space in the tree. Drag a slider in the **Spacing** panel below the tree to try a new value. Click the same space again or press Escape to dismiss the panel.
 
-**Save** in Spacing writes just your spacing edits. It updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. **Changes** shows the files and asks before changing shared code. You can also save all edits there, undo them, or use **Copy CSS** to copy the overrides.
+Lighter stripes mark other spaces affected by the same edit. For example, changing the padding of one button in a list updates every button made by that JSX. The panel shows the instance count. One undo restores the whole group.
+
+**Save** in Spacing writes just your spacing edits. It updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. **Changes** asks for confirmation if the edit also reaches code outside the preview. You can also save all edits there, undo them, or use **Copy CSS** to copy the overrides.
 
 ### Saving files
 

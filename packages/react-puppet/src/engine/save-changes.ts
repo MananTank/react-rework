@@ -5,6 +5,7 @@ import type {
   CodeSpot,
   DiskFile,
   Plan,
+  PropWrite,
   Use,
 } from "../server/protocol.ts"
 import { DiskError, planOnDisk, readFromDisk, saveToDisk } from "./disk.ts"
@@ -41,6 +42,7 @@ type SpacingTask = {
   change: ChangeOf<"spacing">
   usage: Usage
   batch: ChangeOf<"spacing">[]
+  peers: { usage: Usage; writes: PropWrite[] }[]
   request: Omit<Extract<ChangeRequest, { kind: "spacing" }>, "id" | "jsx">
 }
 
@@ -63,7 +65,10 @@ export async function saveChanges(
   const spacing = new Map<HTMLElement, ChangeOf<"spacing">[]>()
   for (const change of changes) {
     if (change.kind === "spacing") {
-      const { element } = change.source
+      // Two sides edited from different rows can still share a className.
+      const element =
+        change.source.instances?.find((peer) => peer.isConnected) ??
+        change.source.element
       const batch = spacing.get(element) ?? []
       batch.push(change)
       spacing.set(element, batch)
@@ -102,24 +107,55 @@ export async function saveChanges(
     }
     const copy = copyAround(fiber)
     const only = copy ? { repeat: copy.change.id, copies: [copy.index] } : null
+    const peers: SpacingTask["peers"] = []
+    for (const peer of batch[0].source.instances ?? []) {
+      if (
+        peer === element ||
+        !peer.isConnected ||
+        !batch.every(
+          ({ source }) =>
+            source.instances?.includes(peer) &&
+            peer.style.getPropertyPriority(source.property) === "important"
+        )
+      )
+        continue
+      const instance = nodeAt(tree, peer)?.fibers.find(
+        (at) => at.stateNode === peer
+      )
+      if (!instance || copyAround(instance)) continue
+      const next = spacingWrites(batch, originalProps(instance))
+      if (typeof next !== "string")
+        peers.push({ usage: usageOf(instance), writes: next })
+    }
     tasks.push({
       change: batch.find((change) => change === confirmed) ?? batch[0],
       usage: usageOf(fiber),
       batch,
+      peers,
       request: { kind: "spacing", writes, only },
     })
   }
   try {
-    const traces = await traceFiles(tasks)
+    const traces = await traceUsages(
+      tasks.flatMap((task) =>
+        "peers" in task
+          ? [task.usage, ...task.peers.map(({ usage }) => usage)]
+          : [task.usage]
+      )
+    )
     const repeats = changes.filter((change) => change.kind === "instances")
     const requests = tasks.flatMap((task) => {
       const { change, usage } = task
       const problem = problemWith(change, usage, traces, tree)
       const jsx = siteOf(usage, traces)
-      if (jsx && !problem)
-        return "batch" in task
-          ? { ...task.request, id: change.id, jsx }
-          : toRequest(task.change, jsx, repeats)
+      if (jsx && !problem) {
+        if (!("batch" in task)) return toRequest(task.change, jsx, repeats)
+        const previewed = task.peers.flatMap(({ usage, writes }) => {
+          const site = siteOf(usage, traces)
+          return site ? [{ jsx: site, writes }] : []
+        })
+        return { ...task.request, id: change.id, jsx, previewed }
+      }
       fail(change, problem ?? "Its code can't be found.")
       return []
     })
@@ -189,8 +225,8 @@ function usageFor(change: ComponentTask["change"]): Usage | null {
 }
 
 /** Reads every file that these are in, and where their JSX is by now. */
-async function traceFiles(tasks: Task[]) {
-  const sources = await locateUsages(tasks.map(({ usage }) => usage))
+export async function traceUsages(usages: Usage[]) {
+  const sources = await locateUsages(usages)
   addSources(sources)
   const files = [...new Set(sources.map(({ file }) => file))]
   const traces = new Map<string, Trace>()

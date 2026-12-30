@@ -77,7 +77,7 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
     }
 
     if (isPlan && request.method === "POST") {
-      // Yuku only loads once there's something to save.
+      // Load the parser on the first preview or save.
       const { planChanges } = await import("./changes/plan.ts")
       const plan = planChanges(parsePlan(await readBody(request)), {
         read: (file) => readProjectFile(root, file),
@@ -153,15 +153,16 @@ function parse<T>(body: string): Partial<T> {
 }
 
 function parsePlan(body: string): PlanRequest {
-  const { changes, locked, confirmed } = parse<PlanRequest>(body)
+  const { changes, locked, confirmed, preview } = parse<PlanRequest>(body)
   if (
     !Array.isArray(changes) ||
     typeof locked !== "object" ||
-    !Array.isArray(confirmed)
+    !Array.isArray(confirmed) ||
+    (preview !== undefined && !Array.isArray(preview))
   ) {
     throw new FileError(400, "Not a valid list of changes.")
   }
-  return { changes, locked, confirmed }
+  return { changes, locked, confirmed, preview }
 }
 
 function parseSave(body: string): SaveRequest {

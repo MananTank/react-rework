@@ -2,7 +2,7 @@ import { type FiberRoot, instrument } from "bippy"
 import { createRoot } from "react-dom/client"
 import {
   goBack,
-  isInspectingSpacing,
+  hasPickedSpace,
   isPicking,
   minimizeFiles,
   onCommit,
@@ -41,7 +41,7 @@ export function start() {
         target.closest("[data-takes-escape], .cm-panel")
       ) {
         return
-      } else if (event.target === host || isInspectingSpacing()) {
+      } else if (event.target === host || hasPickedSpace()) {
         const id =
           target instanceof Element &&
           target.closest<HTMLElement>("[data-window]")?.dataset.window
@@ -75,7 +75,7 @@ function mount() {
   createEarlyRoot(container).render(
     <>
       <Picker host={host} />
-      <Shell root={shadow} />
+      <Shell />
     </>
   )
   return host

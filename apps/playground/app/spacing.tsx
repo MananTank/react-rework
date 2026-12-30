@@ -5,7 +5,7 @@ export function SpacingCases() {
     <Section id="spacing" title="Spacing">
       <Case
         title="Flex gap and padding"
-        todo="Choose Spacing in the panel. Pin a gap, then drag the slider. Both gaps change. Try the padding inside a button too."
+        todo="Pick a gap to change both gaps. Then pick the left padding of Day. All three buttons share that line of code, so one slider changes all three."
       >
         <div className="flex gap-4">
           {["Day", "Week", "Month"].map((label) => (
@@ -33,7 +33,7 @@ export function SpacingCases() {
       </Case>
       <Case
         title="Collapsed margins"
-        todo="Pin the space under the title. The larger margin wins. Then pick the paragraph to adjust line height."
+        todo="Pick the space under the title. The tree selects the title because its margin is larger. Try changing the paragraph’s margin."
       >
         <div>
           <h4 className="mb-6 font-medium">Field notes</h4>

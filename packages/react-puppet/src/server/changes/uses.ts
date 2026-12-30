@@ -23,10 +23,15 @@ import { writeProp } from "./write.ts"
  * from the same code. `together` has every edit that's made there, since those
  * places are meant to change.
  */
-export function usesOf(edits: Edit[], together: Edit[], code: Code): Use[] {
+export function usesOf(
+  edits: Edit[],
+  together: Edit[],
+  code: Code,
+  previewed: Edit[] = []
+): Use[] {
   const idOf = ({ file, node }: Place) => `${file.path}:${node.start}`
   const meant = new Set<string>()
-  for (const { route } of together) {
+  for (const { route } of [...together, ...previewed]) {
     for (const { node, scene } of route.names) {
       meant.add(idOf({ node, file: scene.file }))
     }
@@ -57,6 +62,19 @@ export function usesOf(edits: Edit[], together: Edit[], code: Code): Use[] {
         const items = read(list, [], site, code)
         const isAlone = Array.isArray(items) && items.length < 2
         if (isOneItem || isAlone) continue
+        // Several rendered items can share just one JSX location. Count
+        // only previews of this edit that came through this same list.
+        const covered = previewed.filter(
+          (other) =>
+            other.file === edit.file &&
+            other.start === edit.start &&
+            sitesUp(other.route, code).some((at) => at.element === element)
+        )
+        if (
+          covered.length &&
+          (!Array.isArray(items) || covered.length + 1 >= items.length)
+        )
+          continue
         add(`the rest of ${snippetOf(file, list)}`, { file, node: list })
       }
       if (i === 0) continue

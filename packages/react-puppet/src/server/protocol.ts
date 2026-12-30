@@ -52,19 +52,26 @@ export type JsxSite = {
 }
 
 export type PropWrite = { path: Path; from?: unknown; to?: unknown }
+export type SpacingSite = { jsx: JsxSite; writes: PropWrite[] }
 
 /** The copies that have it, when it's inside of something repeated. */
 type Copies = { only: { repeat: string; copies: number[] } | null }
 
 export type ChangeRequest = { id: string; jsx: JsxSite } & (
   | ({ kind: "prop" } & PropWrite & Copies)
-  | ({ kind: "spacing"; writes: PropWrite[] } & Copies)
+  | ({
+      kind: "spacing"
+      writes: PropWrite[]
+      previewed?: SpacingSite[]
+    } & Copies)
   | { kind: "removed" }
   | { kind: "instances"; to: number }
 )
 
 export type PlanRequest = {
   changes: ChangeRequest[]
+  /** Compare possible spacing writes without planning a save. */
+  preview?: SpacingSite[]
   /** Why a file can't be written to right now, by its path. */
   locked: Record<string, string>
   /** The changes that are fine to make, whatever else they reach. */
@@ -87,6 +94,8 @@ export type TextEdit = { from: number; to: number; insert: string }
 
 export type Plan = {
   results: Record<string, ChangeResult>
+  /** Indices whose writes reach the same code as the first preview. */
+  matches?: number[]
   /** `version` is the one that the edits are for. */
   files: Record<string, { version: string; edits: TextEdit[] }>
 }

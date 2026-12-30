@@ -25,7 +25,7 @@ const MAX_INDENT = 14
 type Row = { node: TreeNode; depth: number }
 
 export function TreeView() {
-  const { tree, selected, expanded } = usePuppet()
+  const { tree, selected, expanded, spacing } = usePuppet()
   const list = useRef<HTMLDivElement>(null)
 
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect } | null>(null)
@@ -59,11 +59,22 @@ export function TreeView() {
   }, [tree, expanded])
 
   const selectedId = selected?.id
+  const showNeighbors = !!spacing
   useEffect(() => {
-    list.current
-      ?.querySelector("[aria-selected=true]")
-      ?.scrollIntoView({ block: "nearest" })
-  }, [selectedId])
+    const viewport = list.current?.parentElement
+    const row = list.current?.querySelector("[aria-selected=true]")
+    if (!viewport || !row) return
+    if (!showNeighbors) {
+      row.scrollIntoView({ block: "nearest" })
+      return
+    }
+    // The lower panel can change how many rows fit as the window moves.
+    const observer = new ResizeObserver(() =>
+      row.scrollIntoView({ block: "center" })
+    )
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [selectedId, showNeighbors])
 
   const onKeyDown = (event: KeyboardEvent) => {
     const index = rows.findIndex(({ node }) => node.id === selectedId)

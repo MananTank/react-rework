@@ -1,5 +1,6 @@
 import { controlStyles } from "./controls/styles.ts"
 import { BUTTON_SIZE } from "./placement.ts"
+import { spacingStyles } from "./spacing/styles.ts"
 
 /** Lives in a shadow root, so the page's styles and these never meet. */
 export const styles = /* css */ `
@@ -69,7 +70,7 @@ export const styles = /* css */ `
   left: 4px;
 }
 
-.highlight-file {
+.highlight-label > span {
   color: var(--muted);
   font-weight: 400;
 }
@@ -82,7 +83,8 @@ export const styles = /* css */ `
   overflow: hidden;
   border-radius: 14px;
   background: var(--surface);
-  box-shadow:
+  box-shadow: var(--panel-shadow);
+  --panel-shadow:
     0 0 0 1px var(--line),
     0 1px 2px oklch(0 0 0 / 0.2),
     0 12px 32px oklch(0 0 0 / 0.28);
@@ -95,8 +97,10 @@ export const styles = /* css */ `
   outline: none;
 }
 
-.panel-body {
+.panel-body,
+.panel-main {
   display: flex;
+  min-height: 0;
   flex: 1;
   flex-direction: column;
   min-width: 0;
@@ -318,13 +322,21 @@ button {
   font-weight: 500;
 }
 
-.spacing-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+/* Keep Save in place while the copy button says "Copied". */
+.copy-button {
+  display: grid;
+  place-items: center;
 }
 
-.spacing-css {
+.copy-button span {
+  grid-area: 1 / 1;
+}
+
+.copy-button span:not(:last-child) {
+  visibility: hidden;
+}
+
+.copy-fallback {
   width: 112px;
   height: 28px;
   padding: 4px;
@@ -644,8 +656,14 @@ button {
 
 .change-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+
+.change-actions .copy-fallback {
+  flex-basis: 100%;
+  height: 80px;
 }
 
 .change-text {
@@ -696,4 +714,5 @@ button {
 }
 
 ${controlStyles}
+${spacingStyles}
 `

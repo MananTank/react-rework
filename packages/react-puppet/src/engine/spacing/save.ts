@@ -2,7 +2,7 @@ import type { PropWrite } from "../../server/protocol.ts"
 import type { ChangeOf } from "../overrides.ts"
 import type { Source } from "./geometry.ts"
 
-type Spacing = ChangeOf<"spacing">
+type Spacing = Pick<ChangeOf<"spacing">, "source" | "to">
 
 // Keep the variant and important modifier on the utility that actually won.
 // An axis or side overriding a shorthand leaves its other dimensions alone.
@@ -17,7 +17,6 @@ const utilities: Partial<Record<Source["property"], string>> = {
   "padding-right": "pr",
   "padding-top": "pt",
   "padding-bottom": "pb",
-  "line-height": "leading",
   width: "w",
   height: "h",
   "min-width": "min-w",
@@ -29,7 +28,7 @@ function utilityFor({ source, to }: Spacing) {
   const { origin, property, initial, distribution, freezeFlex } = source
   if (!origin?.utility || distribution) return null
   const match = origin.label.match(
-    /^((?:.*:)?!?)-?(gap-[xy]|gap|[mp][xytrblse]?|leading|size|min-w|min-h|w|h|basis|flex)-(.+?)(!?)$/
+    /^((?:.*:)?!?)-?(gap-[xy]|gap|[mp][xytrblse]?|size|min-w|min-h|w|h|basis|flex)-(.+?)(!?)$/
   )
   const name = utilities[property]
   if (!match || !name) return null
@@ -101,9 +100,7 @@ export function spacingWrites(
     const name = property.replace(/-([a-z])/g, (_, letter: string) =>
       letter.toUpperCase()
     )
-    // React interprets a numeric line height as a multiplier.
-    values[name] =
-      name === "lineHeight" || typeof inline[name] === "string" ? `${to}px` : to
+    values[name] = typeof inline[name] === "string" ? `${to}px` : to
   }
   const writes: PropWrite[] = []
   if (typeof className === "string" && classes.join("") !== className)

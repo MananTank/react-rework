@@ -1,27 +1,67 @@
 export const spacingStyles = /* css */ `
+/* Two panels move as a unit and fold into a single dock button. */
 .panel:has(.spacing-panel) {
   height: auto;
 }
 
+.panel:has(.spacing-panel):not([data-morphing]) {
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+
+.panel-body:has(.spacing-panel) {
+  gap: 8px;
+}
+
+.panel-body:has(.spacing-panel) .panel-main {
+  flex: 0 1 auto;
+  height: var(--panel-height);
+}
+
+/* Leave room to watch the gap change above a bottom-docked phone panel. */
+@media (max-width: 640px) {
+  .panel-body:has(.spacing-panel) .panel-main {
+    height: clamp(150px, 28dvh, 260px);
+  }
+}
+
+.panel-body:has(.spacing-panel) .panel-main,
+.spacing-panel {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+}
+
 .spacing-panel {
   display: flex;
+  flex: none;
   flex-direction: column;
-  align-items: stretch;
+  max-height: calc(var(--panel-limit) * 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.spacing-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 7px;
+}
+
+.spacing-body {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   padding: 12px;
   border-top: 1px solid var(--line);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  font-variant-numeric: tabular-nums;
 }
 
-.spacing-panel > * {
+.spacing-body > * {
   flex: none;
-}
-
-.spacing-panel .button {
-  align-self: flex-start;
 }
 
 .spacing-summary {
@@ -48,15 +88,6 @@ export const spacingStyles = /* css */ `
 
 .spacing-origin span:first-child {
   color: var(--accent);
-}
-
-.spacing-touch {
-  display: none;
-}
-
-@media (hover: none) {
-  .spacing-mouse { display: none; }
-  .spacing-touch { display: inline; }
 }
 
 .spacing-overlay {
@@ -157,38 +188,14 @@ export const spacingStyles = /* css */ `
   box-shadow: inset 0 0 0 1px rgb(255 68 51 / 70%);
 }
 
-.spacing-leading:not(.spacing-highlight),
-.spacing-highlight.spacing-leading::before {
-  position: absolute;
-  background: repeating-linear-gradient(
-      45deg,
-      transparent 0 3px,
-      rgb(255 68 51 / 28%) 3.5px 4px,
-      transparent 4.5px
-    )
-    rgb(255 68 51 / 6%);
-  box-shadow:
-    inset 0 1px rgb(255 68 51 / 48%),
-    inset 0 -1px rgb(255 68 51 / 48%);
+.spacing-highlight[data-pinned] {
+  pointer-events: auto;
+  cursor: pointer;
 }
 
-.spacing-leading:not(.spacing-highlight)[data-active="false"] {
-  opacity: 0.42;
-}
-
-.spacing-highlight.spacing-leading::before {
-  box-shadow: inset 0 1px rgb(255 68 51 / 48%);
-}
-
-.spacing-highlight.spacing-leading::after {
-  box-shadow: inset 0 -1px rgb(255 68 51 / 48%);
-}
-
-.spacing-ruler {
-  position: absolute;
-  width: 5px;
-  border: 1px solid #ff4433;
-  border-inline-end: 0;
-  transform: translate(var(--left), var(--top));
+.spacing-label {
+  inset: 0 auto auto 0;
+  width: max-content;
+  font-variant-numeric: tabular-nums;
 }
 `

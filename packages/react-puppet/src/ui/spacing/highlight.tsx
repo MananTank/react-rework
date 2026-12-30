@@ -1,5 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react"
 import type { Reading } from "../../engine/spacing/geometry.ts"
+import { SpacingSummary } from "./summary.tsx"
 
 // Keep the animation separate from the measured hit area. Interruptions start
 // at the last painted rectangle, even if the pointer skipped several targets.
@@ -72,17 +73,32 @@ function position({ left, top, width, height }: DOMRect) {
   return { left, top, width, height }
 }
 
-export function SpacingHighlight({ reading }: { reading: Reading }) {
-  const { rect, text, related } = reading
-  const band = text ? text.bands[Math.max(0, text.active)] : rect
+// Follow the moving edges without scaling the text or clipping it to the gap.
+function labelPosition({ left, top, bottom }: DOMRect) {
+  const width = document.documentElement.clientWidth
+  const x = `clamp(4px, calc(${left}px + var(--left)), calc(${width}px - 100% - 4px))`
+  const y =
+    top < 28 && bottom + 28 <= window.innerHeight
+      ? `calc(${bottom}px + var(--bottom) + 5px)`
+      : `max(4px, calc(${top}px + var(--top) - 100% - 5px))`
+  return { transform: `translate(${x}, ${y})` }
+}
+
+export function SpacingHighlight({
+  reading,
+  onDismiss,
+}: {
+  reading: Reading
+  onDismiss?: () => void
+}) {
+  const { rect, related } = reading
   const active =
     rect &&
-    band &&
-    band.bottom >= 0 &&
-    band.right >= 0 &&
-    band.top <= window.innerHeight &&
-    band.left <= window.innerWidth
-      ? band
+    rect.bottom >= 0 &&
+    rect.right >= 0 &&
+    rect.top <= window.innerHeight &&
+    rect.left <= window.innerWidth
+      ? rect
       : null
   const ref = useHighlightMotion(active, !!reading.animate)
 
@@ -91,47 +107,27 @@ export function SpacingHighlight({ reading }: { reading: Reading }) {
       {related.map((item, index) => (
         <div key={index} className="spacing-related" style={position(item)} />
       ))}
-      {text && rect && (
-        <>
-          {text.bands.map((item, index) =>
-            item !== band && item.width > 0 && item.height > 0 ? (
-              <div
-                key={index}
-                className="spacing-leading"
-                data-active={text.active < 0}
-                style={position(item)}
-              />
-            ) : null
-          )}
-          <div
-            className="spacing-ruler"
-            data-axis="y"
-            dir={text.ruler.rtl ? "rtl" : "ltr"}
-            style={{
-              left: text.ruler.left,
-              top: text.ruler.top,
-              height: text.ruler.height,
-            }}
-          />
-        </>
-      )}
-      {active && !text && (
+      {active && (
         <>
           <div className="spacing-row-start" style={{ top: active.top }} />
           <div className="spacing-row-end" style={{ top: active.bottom }} />
           <div className="spacing-column-start" style={{ left: active.left }} />
           <div className="spacing-column-end" style={{ left: active.right }} />
+          <div
+            className="spacing-highlight"
+            data-axis={reading.space.axis}
+            data-pinned={onDismiss ? "" : undefined}
+            style={position(active)}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onDismiss}
+          />
+          <span
+            className="highlight-label spacing-label"
+            style={labelPosition(active)}
+          >
+            <SpacingSummary reading={reading} />
+          </span>
         </>
-      )}
-      {active && (!text || (active.width > 0 && active.height > 0)) && (
-        <div
-          className={
-            text ? "spacing-highlight spacing-leading" : "spacing-highlight"
-          }
-          data-axis={text ? undefined : reading.space.axis}
-          data-active={text ? true : undefined}
-          style={position(active)}
-        />
       )}
     </div>
   )

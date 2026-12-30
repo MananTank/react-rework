@@ -1,9 +1,16 @@
-import type { FiberRoot } from "bippy"
+import { type FiberRoot, getFiberById } from "bippy"
 import { useSyncExternalStore } from "react"
 import { readEditor, saveEditor } from "./engine/editors.ts"
 import { type Change, getChanges, reapplyProps } from "./engine/overrides.ts"
 import { spacingEdits } from "./engine/spacing/edits.ts"
-import type { Reading, Source } from "./engine/spacing/geometry.ts"
+import {
+  measure,
+  type Reading,
+  type Source,
+  type Space,
+} from "./engine/spacing/geometry.ts"
+import { createOriginLookup } from "./engine/spacing/origin.ts"
+import { withInstances } from "./engine/spacing/instances.ts"
 import type { Outcome } from "./engine/save-changes.ts"
 import { type Details, prepareDetails, readDetails } from "./engine/inspect.ts"
 import { createSession, type FileSession } from "./engine/file-session.ts"
@@ -54,8 +61,8 @@ type State = {
   /** The tab last chosen, which may have nothing to show right now. */
   tab: Tab
   isPicking: boolean
-  /** A null selection in this mode means the pointer is free to inspect. */
-  spacing: { pinned: Reading | null } | null
+  /** Present when the selected node was picked through its spacing. */
+  spacing: Reading | null
   isOpen: boolean
   tree: Tree | null
   selected: TreeNode | null
@@ -189,6 +196,11 @@ async function loadWanted() {
         wanted ??= root
         continue
       }
+      const layoutChanged =
+        state.tree?.byId.size !== tree.byId.size ||
+        state.spacing?.space.sources.some((source) =>
+          source.instances?.some((el) => !el.isConnected)
+        )
       update({
         tree,
         expanded:
@@ -201,6 +213,8 @@ async function loadWanted() {
         isSettled: true,
         changes: allChanges(),
       })
+      if (layoutChanged && state.spacing)
+        void regroupSpacing(tree, state.spacing.space)
     }
   } finally {
     loading = null
@@ -279,7 +293,7 @@ export async function open() {
     preload(),
     new Promise((resolve) => setTimeout(resolve, OPEN_WAIT_MS)),
   ])
-  update({ isOpen: true, spacing: null })
+  update({ isOpen: true })
 }
 
 export function startPicking() {
@@ -287,30 +301,50 @@ export function startPicking() {
   void preload()
 }
 
-export const startSpacing = () =>
-  update({
-    spacing: { pinned: null },
-    isPicking: false,
-    hovered: [],
-    settings: null,
+export const dismissSpacing = () => update({ spacing: null })
+export const hasPickedSpace = () => !!state.spacing
+
+// Refresh the winning CSS rules for the panel, including responsive variants.
+function readSpacing(space: Space) {
+  const lookup = createOriginLookup()
+  return measure({
+    ...space,
+    sources: space.sources.map((source) =>
+      spacingEdits.resolve(source, lookup)
+    ),
   })
+}
 
-export const stopSpacing = () => update({ spacing: null })
-export const isInspectingSpacing = () => state.isOpen && !!state.spacing
+async function regroupSpacing(tree: Tree, space: Space) {
+  const next = await withInstances(tree, space)
+  if (state.spacing?.space !== space || tree !== state.tree) return
+  for (const source of next.sources) spacingEdits.regroup(source)
+  update({ spacing: readSpacing(next), changes: allChanges() })
+}
 
-export function pinSpace(pinned: Reading | null) {
-  if (state.spacing) update({ spacing: { pinned } })
+export function refreshSpacing(space: Space, resized: boolean) {
+  if (state.spacing?.space !== space) return
+  if (space.sources.some(({ element }) => !element.isConnected)) {
+    dismissSpacing()
+    return
+  }
+  update({ spacing: resized ? readSpacing(space) : measure(space) })
 }
 
 export function editSpacing(source: Source, value: number | null) {
+  const { spacing, tree, selected } = state
+  if (!spacing) return
   if (value === null) spacingEdits.restore(source)
   else spacingEdits.apply(source, value)
-  update({ changes: allChanges() })
+  update({ changes: allChanges(), spacing: measure(spacing.space) })
+  // A compound gap can include margins on two different nodes.
+  const node = tree && nodeAt(tree, source.element)
+  if (node && node !== selected) void select(node)
 }
 
 export function resetSpacing() {
   spacingEdits.reset()
-  update({ changes: allChanges(), spacing: { pinned: null } })
+  update({ changes: allChanges(), spacing: null })
 }
 
 /** Leaves out empty tabs, and falls back to the tree when yours is one. */
@@ -337,22 +371,40 @@ export function visibleTabs({
 }
 
 export const showTab = (tab: Tab) =>
-  update({ tab, hovered: [], outcomes: NONE })
+  update({
+    tab,
+    hovered: [],
+    outcomes: NONE,
+    spacing: tab === "Changes" ? null : state.spacing,
+  })
 
 export const stopPicking = () => update({ isPicking: false, hovered: [] })
 
+let hoverRequest = 0
+
 export async function hoverElement(element: Element | null) {
+  const request = ++hoverRequest
   const tree = element && (await treeAt(element))
-  if (!state.isPicking) return
+  if (!state.isPicking || request !== hoverRequest) return
   const node = tree && nodeAt(tree, element)
   hover(node ? [node] : [])
 }
 
-export async function pickElement(element: Element) {
-  const tree = await treeAt(element)
-  const node = tree && nodeAt(tree, element)
-  if (!node) return
-  update({ isPicking: false, isOpen: true, hovered: [] })
+export async function pickElement(element: Element, space: Space | null) {
+  const target = space?.owner ?? space?.sources[0].element ?? element
+  const tree = await treeAt(target)
+  const node = tree && nodeAt(tree, target)
+  if (!state.isPicking || !tree || !node) return
+  const picked = space && (await withInstances(tree, space))
+  if (!state.isPicking || !target.isConnected) return
+  if (picked) for (const source of picked.sources) spacingEdits.regroup(source)
+  update({
+    isPicking: false,
+    isOpen: true,
+    hovered: [],
+    spacing: picked && readSpacing(picked),
+    ...(space && { tab: "Tree", outcomes: NONE }),
+  })
   await select(node)
 }
 
@@ -408,7 +460,11 @@ async function select(node: TreeNode) {
 
 /** Settles on the tree, or a choice with props could switch the tab mid-browse. */
 export function selectInTree(node: TreeNode) {
-  update({ tab: "Tree", outcomes: NONE })
+  update({
+    tab: "Tree",
+    outcomes: NONE,
+    spacing: node === state.selected ? state.spacing : null,
+  })
   return select(node)
 }
 
@@ -423,6 +479,7 @@ export const close = () =>
   update({
     isOpen: false,
     isPicking: false,
+    spacing: null,
     hovered: [],
     settings: null,
     outcomes: NONE,
@@ -434,9 +491,8 @@ export const openSettings = (pending: SourceLocation | null = null) =>
 export const closeSettings = () => update({ settings: null })
 
 export function goBack() {
-  if (state.spacing?.pinned) pinSpace(null)
-  else if (state.spacing) stopSpacing()
-  else if (state.settings) closeSettings()
+  if (state.settings) closeSettings()
+  else if (state.spacing) dismissSpacing()
   else close()
 }
 
@@ -590,12 +646,67 @@ export function removeNode(node: TreeNode) {
 
 const MAX_HTML = 200
 
-export function describe(node: TreeNode, changes: Change[]): string {
-  const { location } = node
+/** Changes can come from several nodes, or from one that's no longer selected. */
+export function changesPrompt() {
+  const edits: Change[] = []
+  const previews: Change[] = []
+  for (const change of state.changes) {
+    if (
+      change.kind === "state" ||
+      change.kind === "loading" ||
+      change.kind === "error"
+    )
+      previews.push(change)
+    else edits.push(change)
+  }
+
+  const sections: string[] = []
+  if (edits.length) {
+    sections.push(
+      "Implement these React Puppet changes in the source code using the project's existing conventions.",
+      ...describeTargets(edits)
+    )
+  }
+  if (previews.length) {
+    sections.push(
+      "Reproduce these preview states for testing without making them permanent.",
+      ...describeTargets(previews)
+    )
+  }
+  return sections.join("\n\n")
+}
+
+function changedNode(change: Change) {
+  const { tree } = state
+  if (!tree) return null
+  if (change.kind === "spacing") return nodeAt(tree, change.source.element)
+  if ("jsx" in change) return tree.byId.get(change.jsx.id) ?? null
+  const fiber = getFiberById(change.fiberId)
+  return fiber && tree.closest.get(fiber)
+}
+
+function describeTargets(changes: Change[]) {
+  const groups = new Map<string, string[]>()
+  for (const change of changes) {
+    const node = changedNode(change)
+    const id = node?.id ?? change.id
+    const lines = groups.get(id) ?? describeTarget(change, node)
+    lines.push(`- ${describeChange(change)}`)
+    groups.set(id, lines)
+  }
+  return [...groups.values()].map((lines) => lines.join("\n"))
+}
+
+function describeTarget(change: Change, node: TreeNode | null | undefined) {
+  const location =
+    ("jsx" in change ? locationOf(change.jsx.usage) : null) ??
+    node?.location ??
+    locationOf(node?.usage ?? null)
   const at = location
     ? ` at ${location.file}:${location.line}:${location.column}`
     : ""
-  const lines = [`<${node.name}>${at}`]
+  const lines = [`<${node?.name ?? change.component}>${at}`]
+  if (!node) return lines
 
   const path = pathTo(node)
     .filter((at) => at === node || at.kind !== "element")
@@ -604,25 +715,29 @@ export function describe(node: TreeNode, changes: Change[]): string {
 
   const element = hostNodes(node).find((host) => host instanceof Element)
   if (element) {
-    const html = (element.cloneNode() as Element).outerHTML
+    const copy = element.cloneNode() as Element
+    // The inspector's temporary inline overrides aren't source code.
+    if (change.kind === "spacing") copy.removeAttribute("style")
+    const html = copy.outerHTML
     lines.push(html.length > MAX_HTML ? `${html.slice(0, MAX_HTML)}…` : html)
   }
 
-  if (changes.length > 0) {
-    lines.push("", "Forced in the browser to show this state:")
-    for (const change of changes) lines.push(`- ${describeChange(change)}`)
-  }
-  return lines.join("\n")
+  return lines
 }
 
 function describeChange(change: Change) {
   const { kind, component, label } = change
-  if (kind === "spacing")
-    return `${component} ${label}: ${change.from}px → ${change.to}px`
+  if (kind === "spacing") {
+    const { origin, instances } = change.source
+    const rule = origin ? ` (${origin.label})` : ""
+    const scope = instances ? ` across all ${instances.length} instances` : ""
+    return `Change ${label}${rule} from ${change.from}px to ${change.to}px${scope}.`
+  }
   if (kind === "loading") return "Suspense fallback is showing"
   if (kind === "error") return `${component} is showing its error UI`
-  if (kind === "removed") return `${component} is removed`
-  if (kind === "instances") return `${component} is shown ${change.to} times`
+  if (kind === "removed") return `Remove ${component}.`
+  if (kind === "instances")
+    return `Render ${change.to} instances of ${component}.`
   const text = (value: unknown) => JSON.stringify(value) ?? "not set"
-  return `${component} ${kind} ${label}: ${text(change.from)} → ${text(change.to)}`
+  return `Change ${kind} ${label} from ${text(change.from)} to ${text(change.to)}.`
 }
