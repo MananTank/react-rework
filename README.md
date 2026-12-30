@@ -53,9 +53,9 @@ The panel has two levels. **Tree** and **Changes** are about the whole page. The
 
 ### Inspect spacing
 
-Use the **crosshair** to pick an element or a space. Click or tap a striped area to select the element responsible for the space in the tree. Drag a slider in the element's **Spacing** section to try a new value. Click the same space again or press Escape to dismiss it.
+Use the **crosshair** to pick an element or a space. Elements are outlined in blue and spaces in red, with dashed lines along their edges to see what lines up. Click or tap a red area to select the element responsible for the space in the tree. Drag a slider in the element's **Spacing** section to try a new value. Click the same space again or press Escape to dismiss it.
 
-Lighter stripes mark other spaces affected by the same edit. For example, changing the padding of one button in a list updates every button made by that JSX. **Changes** shows how many. One undo restores the whole group.
+Fainter outlines mark other spaces affected by the same edit. For example, changing the padding of one button in a list updates every button made by that JSX. **Changes** shows how many. One undo restores the whole group.
 
 Save, undo or copy your edits in **Changes**. **Save** updates matching Tailwind utilities or writes local JSX styles, leaving shared stylesheets alone. It asks for confirmation if a spacing edit also reaches code outside the preview. **Copy CSS** copies the overrides.
 

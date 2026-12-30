@@ -27,7 +27,7 @@ export default function Page() {
 
       <Section
         id="pick"
-        text="Press the crosshair at the top of the panel. Click a blue outline to select an element or a striped area to inspect its spacing."
+        text="Press the crosshair at the top of the panel. Click a blue outline to select an element or a red one to inspect its spacing. The dashed lines along the edges show what lines up."
       >
         <Notes
           notes={[
@@ -86,7 +86,7 @@ export default function Page() {
         text="Use the crosshair to pick a gap, margin, padding or spacer. The tree selects the element responsible for the space. Its Spacing section below the tree has a slider for it."
       >
         <Text>
-          Lighter stripes mark other spaces the same code controls. Drag a
+          Fainter outlines mark other spaces the same code controls. Drag a
           slider to update all of them together. Changes shows how many
           instances share the edit. For an auto margin or a growing spacer,
           switch between Auto and Fixed to try a pixel value.

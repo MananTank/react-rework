@@ -89,8 +89,47 @@ export const styles = /* css */ `
   left: 0;
   z-index: 2;
   pointer-events: none;
-  background: oklch(0.7 0.15 250 / 0.12);
-  outline: 1.5px solid var(--accent);
+  background: color-mix(in oklab, var(--tone) 12%, transparent);
+  outline: 1.5px solid var(--tone);
+  --tone: var(--accent);
+}
+
+.guides {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  /* Shows on light and dark pages alike. */
+  --guide: 1px dashed rgb(128 128 128 / 40%);
+}
+
+/* Right outside the edges, so the outline covers them there. */
+.guide-row,
+.guide-column {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.guide-row {
+  width: 100%;
+  border-top: var(--guide);
+  transform: translateY(calc(var(--y1) - 1px));
+}
+
+.guide-row[data-end] {
+  transform: translateY(var(--y2));
+}
+
+.guide-column {
+  height: 100%;
+  border-left: var(--guide);
+  transform: translateX(calc(var(--x1) - 1px));
+}
+
+.guide-column[data-end] {
+  transform: translateX(var(--x2));
 }
 
 .highlight-label {

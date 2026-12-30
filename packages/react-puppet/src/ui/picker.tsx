@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import {
   contains,
   inspect,
@@ -13,6 +20,8 @@ import {
   pickElement,
   usePuppet,
 } from "../store.ts"
+import { type Box, glide, leaveGlide, startGlide } from "./glide.ts"
+import { Guides } from "./guides.tsx"
 import type { Point } from "./placement.ts"
 import { SpacingHighlight } from "./spacing/highlight.tsx"
 import { useInspection } from "./spacing/use-inspection.ts"
@@ -46,6 +55,8 @@ function PickingLayer({ host }: { host: Element }) {
   const touch = useRef<Point | null>(null)
   const pointer = useRef<Point | null>(null)
   const frame = useRef(0)
+  /** False when the page scrolled under the pointer, instead of it moving. */
+  const isPointed = useRef(true)
 
   const schedule = useCallback(
     (animate: boolean) => {
@@ -54,6 +65,7 @@ function PickingLayer({ host }: { host: Element }) {
         frame.current = 0
         if (!pointer.current) return
         const { element, reading } = hit(host, pointer.current)
+        isPointed.current = animate
         setPreview(reading && { ...reading, animate })
         void hoverElement(reading ? null : element)
         if (reading && tree) {
@@ -116,25 +128,43 @@ function PickingLayer({ host }: { host: Element }) {
       {preview ? (
         <SpacingHighlight reading={preview} />
       ) : (
-        hovered.length > 0 && <Highlights nodes={hovered} />
+        hovered.length > 0 && (
+          <Highlights nodes={hovered} isAnimated={isPointed} />
+        )
       )}
     </>
   )
 }
 
-function Highlights({ nodes }: { nodes: TreeNode[] }) {
+function Highlights({
+  nodes,
+  isAnimated,
+}: {
+  nodes: TreeNode[]
+  /** Glides from the last one, unless this says otherwise by then. */
+  isAnimated?: RefObject<boolean>
+}) {
   const boxes = useRef<HTMLDivElement>(null)
+  const guides = useRef<HTMLDivElement>(null)
 
   // The page can scroll or animate underneath, so follow it every frame.
-  useEffect(() => {
+  useLayoutEffect(() => {
     let frame = 0
+    let hasStarted = false
     const follow = () => {
       frame = requestAnimationFrame(follow)
-      if (!boxes.current) return
+      if (!boxes.current || !guides.current) return
       // Measured before any box moves, so the page is laid out only once.
       const rects = nodes.map(boundsOf)
       // They'd all say the same, so only the first one in view has a label.
       const labeled = Math.max(0, rects.findIndex(isInView))
+      const target = rects[labeled]
+      if (target) {
+        if (!hasStarted) startGlide(target, isAnimated?.current ?? true)
+        hasStarted = true
+        rects[labeled] = { ...target, ...glide(target).box }
+      }
+      placeGuides(guides.current, rects[labeled])
       for (const [i, rect] of rects.entries()) {
         const el = boxes.current.children[i] as HTMLElement
         el.hidden = !rect
@@ -148,28 +178,46 @@ function Highlights({ nodes }: { nodes: TreeNode[] }) {
       }
     }
     follow()
-    return () => cancelAnimationFrame(frame)
-  }, [nodes])
+    return () => {
+      cancelAnimationFrame(frame)
+      leaveGlide()
+    }
+  }, [nodes, isAnimated])
 
   return (
-    <div ref={boxes}>
-      {nodes.map(({ id, name, location }) => (
-        <div key={id} className="highlight" hidden>
-          <span className="highlight-label">
-            {name}
-            {location && (
-              <span>
-                {location.file.split("/").at(-1)}:{location.line}
-              </span>
-            )}
-          </span>
-        </div>
-      ))}
-    </div>
+    <>
+      <Guides ref={guides} />
+      <div ref={boxes}>
+        {nodes.map(({ id, name, location }) => (
+          <div key={id} className="highlight" hidden>
+            <span className="highlight-label">
+              {name}
+              {location && (
+                <span>
+                  {location.file.split("/").at(-1)}:{location.line}
+                </span>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 
-const isInView = (rect: ReturnType<typeof boundsOf>) =>
+type Bounds = ReturnType<typeof boundsOf>
+
+/** Only around the one with the label, since more would cover the page. */
+function placeGuides(el: HTMLElement, rect: Box | null) {
+  el.hidden = !rect
+  if (!rect) return
+  el.style.setProperty("--x1", `${rect.left}px`)
+  el.style.setProperty("--y1", `${rect.top}px`)
+  el.style.setProperty("--x2", `${rect.left + rect.width}px`)
+  el.style.setProperty("--y2", `${rect.top + rect.height}px`)
+}
+
+const isInView = (rect: Bounds) =>
   rect !== null &&
   rect.top < window.innerHeight &&
   rect.top + rect.height > 0 &&
