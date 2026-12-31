@@ -9,7 +9,7 @@ import {
   saveChanges,
   undoChange,
   undoEverything,
-  usePuppet,
+  useRework,
   viewFile,
 } from "../store.ts"
 import { CopyButton } from "./copy-button.tsx"
@@ -17,7 +17,7 @@ import { Icon } from "./icons.tsx"
 import { CopyCss } from "./spacing/copy-css.tsx"
 
 export function ChangesView() {
-  const { changes, outcomes } = usePuppet()
+  const { changes, outcomes } = useRework()
   const saved = [...outcomes].filter(([, { kind }]) => kind === "saved")
   return (
     <>

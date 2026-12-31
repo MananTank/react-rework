@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, useState } from "react"
-import { bringToFront, moveWindow, usePuppet } from "../store.ts"
+import { bringToFront, moveWindow, useRework } from "../store.ts"
 import { DockButton } from "./dock-button.tsx"
 import { FloatingWindow } from "./floating-window.tsx"
 import type { Icon } from "./icons.tsx"
@@ -32,7 +32,7 @@ export function Surface({
   onPress: () => void
   children: ReactNode
 }) {
-  const { front, placements } = usePuppet()
+  const { front, placements } = useRework()
   const placement = placements[id]
   const [isWindowShown, setIsWindowShown] = useState(isExpanded)
   if (isExpanded && !isWindowShown) setIsWindowShown(true)

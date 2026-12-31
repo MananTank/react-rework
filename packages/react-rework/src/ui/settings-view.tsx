@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react"
 import { EDITORS, isLink, isPreset } from "../engine/editors.ts"
-import { chooseEditor, usePuppet } from "../store.ts"
+import { chooseEditor, useRework } from "../store.ts"
 import { Select } from "./controls/select.tsx"
 
 const CUSTOM = "custom"
@@ -10,7 +10,7 @@ const OPTIONS = [
 ]
 
 export function SettingsView() {
-  const { editor, settings } = usePuppet()
+  const { editor, settings } = useRework()
   const [isCustom, setIsCustom] = useState(!!editor && !isPreset(editor))
   const view = useRef<HTMLDivElement>(null)
 
@@ -49,7 +49,7 @@ export function SettingsView() {
 }
 
 function CustomEditor() {
-  const { editor, settings } = usePuppet()
+  const { editor, settings } = useRework()
   // Coming from a preset, its link is a working example to change.
   const [link, setLink] = useState(
     editor && isPreset(editor) ? EDITORS[editor].link : (editor ?? "")

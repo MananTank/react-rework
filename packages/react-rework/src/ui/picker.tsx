@@ -17,7 +17,7 @@ import {
   dismissSpacing,
   hoverElement,
   pickElement,
-  usePuppet,
+  useRework,
 } from "../store.ts"
 import { edgesOf, Guides } from "./guides.tsx"
 import type { Point } from "./placement.ts"
@@ -25,7 +25,7 @@ import { SpacingHighlight } from "./spacing/highlight.tsx"
 import { useInspection } from "./spacing/use-inspection.ts"
 
 export function Picker({ host }: { host: Element }) {
-  const { isPicking, hovered, spacing, settings } = usePuppet()
+  const { isPicking, hovered, spacing, settings } = useRework()
   useInspection(spacing?.space)
   if (isPicking) return <PickingLayer host={host} />
   if (hovered.length) return <Highlights nodes={hovered} />
@@ -48,7 +48,7 @@ function hit(host: Element, point: Point) {
 
 /** One layer intercepts both kinds of picks so the page never hears a click. */
 function PickingLayer({ host }: { host: Element }) {
-  const { hovered, tree } = usePuppet()
+  const { hovered, tree } = useRework()
   const [preview, setPreview] = useState<Reading | null>(null)
   const touch = useRef<Point | null>(null)
   const pointer = useRef<Point | null>(null)

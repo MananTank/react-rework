@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import "@workspace/ui/globals.css"
 
-export const metadata: Metadata = { title: "React Puppet playground" }
+export const metadata: Metadata = { title: "React Rework playground" }
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (

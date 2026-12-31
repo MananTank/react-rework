@@ -246,7 +246,7 @@ export default function Page() {
           restart the dev server.
         </Problem>
         <Problem title="Files are read-only">
-          Add <InlineCode>withReactPuppet</InlineCode> to your Next.js config
+          Add <InlineCode>withReactRework</InlineCode> to your Next.js config
           and restart the dev server. It only works when you open the page from{" "}
           <InlineCode>localhost</InlineCode>, not from another device.
         </Problem>

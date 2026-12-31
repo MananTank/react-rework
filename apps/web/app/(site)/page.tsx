@@ -15,7 +15,7 @@ export default function Page() {
 		<>
 			<div className="pt-14 min-[1120px]:pt-28">
 				<h1 className="text-3xl font-medium tracking-[-0.02em] text-foreground">
-					React Puppet
+					React Rework
 				</h1>
 				<p className="mt-2 max-w-[33rem] text-pretty">
 					Pick anything on your page and change its props, state and code while

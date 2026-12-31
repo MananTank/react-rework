@@ -24,7 +24,7 @@ function readAddress() {
   let address: string | undefined
   try {
     // Written out in full, since the bundler replaces exactly this.
-    address = process.env.REACT_PUPPET_FILES
+    address = process.env.REACT_REWORK_FILES
   } catch {
     // Without a bundler that does, there's no `process` either.
   }
@@ -36,7 +36,7 @@ function readAddress() {
 
 const server = readAddress()
 
-/** False without `withReactPuppet` in the Next config. */
+/** False without `withReactRework` in the Next config. */
 export const hasDisk = server !== null
 
 /** What the paths of files are relative to, as a full path. */

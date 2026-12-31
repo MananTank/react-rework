@@ -39,7 +39,7 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
   const server = http.createServer((request, response) => {
     void answer(request, response).catch((error: unknown) => {
       const isExpected = error instanceof FileError
-      if (!isExpected) console.error("[react-puppet]", error)
+      if (!isExpected) console.error("[react-rework]", error)
       send(response, isExpected ? error.status : 500, {
         error: isExpected ? error.message : "The file couldn't be saved.",
       })
@@ -97,7 +97,7 @@ async function listen(root: string, { port, token }: Address): Promise<number> {
     } else if (request.method === "POST") {
       const body = parseSave(await readBody(request))
       send(response, 200, saveProjectFile(root, body))
-      console.log(`[react-puppet] saved ${body.file}`)
+      console.log(`[react-rework] saved ${body.file}`)
     } else {
       throw new FileError(405, "Not allowed.")
     }
@@ -207,7 +207,7 @@ export async function startFileServer({
 
 /** Kept per app, since a monorepo can run several at once. */
 const addressFile = (app: string) =>
-  path.join(app, "node_modules/.cache/react-puppet/address.json")
+  path.join(app, "node_modules/.cache/react-rework/address.json")
 
 function readAddress(app: string): Address | null {
   try {

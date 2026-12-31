@@ -1,4 +1,4 @@
-import "react-puppet"
+import "react-rework"
 
 if (process.env.NODE_ENV === "development") {
   void import("react-grab")

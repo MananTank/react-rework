@@ -14,7 +14,7 @@ import {
   removeNode,
   selectInTree,
   toggle,
-  usePuppet,
+  useRework,
 } from "../store.ts"
 import { Icon } from "./icons.tsx"
 import { RowMenu } from "./row-menu.tsx"
@@ -25,7 +25,7 @@ const MAX_INDENT = 14
 type Row = { node: TreeNode; depth: number }
 
 export function TreeView() {
-  const { tree, selected, expanded, spacing } = usePuppet()
+  const { tree, selected, expanded, spacing } = useRework()
   const list = useRef<HTMLDivElement>(null)
 
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect } | null>(null)

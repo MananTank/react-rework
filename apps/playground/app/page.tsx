@@ -21,7 +21,7 @@ export default function Page() {
 	return (
 		<main className="mx-auto flex max-w-3xl flex-col gap-16 px-6 py-20 text-sm">
 			<header>
-				<h1 className="text-xl font-medium">React Puppet playground</h1>
+				<h1 className="text-xl font-medium">React Rework playground</h1>
 				<p className="mt-1 text-muted-foreground">
 					Each case says what to try with the tool.
 				</p>

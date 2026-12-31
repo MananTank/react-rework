@@ -11,7 +11,7 @@ import {
   openFile,
   setHighlighting,
   showFile,
-  usePuppet,
+  useRework,
 } from "../store.ts"
 import {
   ACTIVE_FILE_TAB_ID,
@@ -23,13 +23,13 @@ import { HeaderButton } from "./header-button.tsx"
 import { TREE } from "./placement.ts"
 
 export function CodeView() {
-  const { files, activeFile } = usePuppet()
+  const { files, activeFile } = useRework()
   const file = files.find(({ location }) => location.file === activeFile)
   return file && <ActiveFile file={file} />
 }
 
 function ActiveFile({ file }: { file: OpenFile }) {
-  const { isHighlighting } = usePuppet()
+  const { isHighlighting } = useRework()
   const { location, session } = file
   const { status, isDirty } = useFile(session)
   const header = useRef<HTMLElement>(null)
@@ -143,7 +143,7 @@ export function highlightOnHover(
 }
 
 function HighlightButton() {
-  const { isHighlighting } = usePuppet()
+  const { isHighlighting } = useRework()
   return (
     <HeaderButton
       icon="highlight"

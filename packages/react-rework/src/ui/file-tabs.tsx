@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react"
 import { useFile } from "../engine/file-session.ts"
-import { type OpenFile, showFile, usePuppet } from "../store.ts"
+import { type OpenFile, showFile, useRework } from "../store.ts"
 import { Icon } from "./icons.tsx"
 
 export const CODE_PANEL_ID = "code-panel"
@@ -26,7 +26,7 @@ export function FileTabs({
   active: string
   onClose: (file: OpenFile, isKeyboard: boolean) => void
 }) {
-  const { files } = usePuppet()
+  const { files } = useRework()
   return (
     <div
       className="file-tabs"

@@ -33,7 +33,7 @@ const PACKAGE_PATH = /node_modules|next_dist|\/next\/dist\//
 const HOT_URL = /\/_next(\/static\/.+\?id=.+)/
 
 /**
- * Without `withReactPuppet`, it's known once a server frame names the build
+ * Without `withReactRework`, it's known once a server frame names the build
  * folder inside the project.
  */
 let projectRoot = diskRoot && `${diskRoot}/`

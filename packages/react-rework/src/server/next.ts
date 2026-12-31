@@ -11,7 +11,7 @@ type ConfigFunction = (
   context: { defaultConfig: NextConfig }
 ) => NextConfig | Promise<NextConfig>
 
-const STARTED = Symbol.for("react-puppet.files")
+const STARTED = Symbol.for("react-rework.files")
 
 /** Next also loads the config in its CLI and in short-lived helpers. */
 const isDevServer = () =>
@@ -19,7 +19,7 @@ const isDevServer = () =>
   /[\\/]start-server\.js$/.test(process.argv[1] ?? "")
 
 /** Lets the file windows save, but only while `next dev` is running. */
-export function withReactPuppet(
+export function withReactRework(
   config: NextConfig | ConfigFunction
 ): ConfigFunction {
   return async (phase, context) => {
@@ -40,11 +40,11 @@ function startOnce(config: NextConfig) {
   const root = findRoot(app, config)
   shared[STARTED] ??= startFileServer({ app, root }).then(
     ({ port, token }) => {
-      console.log(`[react-puppet] file windows can save to ${root}`)
+      console.log(`[react-rework] file windows can save to ${root}`)
       return `${port}:${token}:${root}`
     },
     (error: unknown) => {
-      console.warn("[react-puppet] file windows are read-only:", error)
+      console.warn("[react-rework] file windows are read-only:", error)
       return null
     }
   )

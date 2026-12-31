@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react"
 import type { Details, Field, Force } from "../engine/inspect.ts"
 import { preview } from "../engine/inspect.ts"
-import { usePuppet } from "../store.ts"
+import { useRework } from "../store.ts"
 import { CodeSection } from "./code-section.tsx"
 import type { Range } from "./controls/numbers.ts"
 import { Segmented } from "./controls/segmented.tsx"
@@ -20,7 +20,7 @@ const SHORT_LABEL = 8
 
 /** Everything about the selected element, apart from what's about the page. */
 export function DetailsView() {
-  const { selected, details, visit, isSettled, spacing } = usePuppet()
+  const { selected, details, visit, isSettled, spacing } = useRework()
   if (!selected || !details) return null
   const { props, states, loading, error, instances } = details
   const hasForce = !!loading.set || !!error.set || !!instances

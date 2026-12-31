@@ -13,7 +13,7 @@ export const EDITORS: Record<string, { label: string; link: string }> = {
   zed: { label: "Zed", link: "zed://file{path}:{line}:{column}" },
 }
 
-const KEY = "react-puppet:editor"
+const KEY = "react-rework:editor"
 
 export const isPreset = (editor: string) => Object.hasOwn(EDITORS, editor)
 

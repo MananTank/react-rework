@@ -1,7 +1,7 @@
 // The look and the fold are adapted from DialKit, MIT © 2026 Josh Puckett.
 // See LICENSE-dialkit.
 import { type ReactNode, useId } from "react"
-import { type SectionName, toggleSection, usePuppet } from "../store.ts"
+import { type SectionName, toggleSection, useRework } from "../store.ts"
 import { Icon } from "./icons.tsx"
 
 /** A titled block that folds. It stays folded for the next element too. */
@@ -20,7 +20,7 @@ export function Section({
   scrolls?: boolean
   children: ReactNode
 }) {
-  const isOpen = !usePuppet().folded.has(name)
+  const isOpen = !useRework().folded.has(name)
   const id = useId()
   return (
     <section

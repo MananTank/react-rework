@@ -28,7 +28,7 @@ export function reveal(nodes: TreeNode[]) {
 const toolWindows = () =>
   [
     ...(document
-      .querySelector("react-puppet")
+      .querySelector("react-rework")
       ?.shadowRoot?.querySelectorAll(".panel") ?? []),
   ].map((window) => window.getBoundingClientRect())
 

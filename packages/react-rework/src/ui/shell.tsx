@@ -4,7 +4,7 @@ import {
   preload,
   restoreFiles,
   stopPicking,
-  usePuppet,
+  useRework,
 } from "../store.ts"
 import { CodeView } from "./code-view.tsx"
 import { Panel } from "./panel.tsx"
@@ -12,12 +12,12 @@ import { CODE, TREE } from "./placement.ts"
 import { Surface } from "./surface.tsx"
 
 export function Shell() {
-  const { isOpen, isPicking, files } = usePuppet()
+  const { isOpen, isPicking, files } = useRework()
   return (
     <>
       <Surface
         id={TREE}
-        label="React Puppet"
+        label="React Rework"
         icon={isPicking ? "pick" : "tree"}
         buttonLabel={isPicking ? "Stop picking (Esc)" : "Open component tree"}
         isActive={isPicking}
@@ -34,7 +34,7 @@ export function Shell() {
 }
 
 function FileSurface() {
-  const { files, isPicking, isCodeOpen } = usePuppet()
+  const { files, isPicking, isCodeOpen } = useRework()
   const isUnsaved = useHasUnsaved(files.map(({ location }) => location.file))
   return (
     <Surface

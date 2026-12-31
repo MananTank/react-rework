@@ -28,14 +28,14 @@ export const SIZES: Record<
 }
 const KEYS: Record<WindowId, Record<keyof Placement, string>> = {
   tree: {
-    dock: "react-puppet:dock",
-    point: "react-puppet:panel",
-    size: "react-puppet:panel-size",
+    dock: "react-rework:dock",
+    point: "react-rework:panel",
+    size: "react-rework:panel-size",
   },
   code: {
-    dock: "react-puppet:code-dock",
-    point: "react-puppet:code",
-    size: "react-puppet:code-size",
+    dock: "react-rework:code-dock",
+    point: "react-rework:code",
+    size: "react-rework:code-size",
   },
 }
 

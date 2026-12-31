@@ -63,7 +63,7 @@ let relinks: { ownerId: number; edit: Edit; path: Step[] }[] = []
 const MAX_COUNT = 100
 
 /** A prop only the wrapper sees. A new value makes React render again. */
-export const RENDER_MARK = "data-puppet-render"
+export const RENDER_MARK = "data-rework-render"
 let renders = 0
 
 /** A component's own type, when a wrapper stands in for it. */
@@ -141,7 +141,7 @@ function repeatOf({ owner, path }: Place) {
     )
 }
 
-const COPY = "puppet-copy-"
+const COPY = "rework-copy-"
 
 /** Which of the copies a fiber is in, if any. */
 export function copyAround(

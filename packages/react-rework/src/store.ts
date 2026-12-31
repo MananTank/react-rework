@@ -107,7 +107,7 @@ type State = {
 
 const NONE: State["outcomes"] = new Map()
 
-const FOLDED_KEY = "react-puppet:folded"
+const FOLDED_KEY = "react-rework:folded"
 
 function readFolded(): State["folded"] {
   try {
@@ -157,7 +157,7 @@ const subscribe = (listener: () => void) => {
 
 const getState = () => state
 
-export const usePuppet = () =>
+export const useRework = () =>
   useSyncExternalStore(subscribe, getState, getState)
 
 function update(next: Partial<State>) {
@@ -776,7 +776,7 @@ export function changesPrompt() {
   const sections: string[] = []
   if (edits.length) {
     sections.push(
-      "Implement these React Puppet changes in the source code using the project's existing conventions.",
+      "Implement these React Rework changes in the source code using the project's existing conventions.",
       ...describeTargets(edits)
     )
   }

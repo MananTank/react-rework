@@ -18,7 +18,7 @@ export function start() {
   const host = mount()
 
   instrument({
-    name: "react-puppet",
+    name: "react-rework",
     onCommitFiberRoot: (_, root) => {
       const { containerInfo } = root as FiberRoot & { containerInfo: Node }
       if (containerInfo.getRootNode() === host.shadowRoot) return
@@ -56,7 +56,7 @@ export function start() {
 }
 
 function mount() {
-  const host = document.createElement("react-puppet")
+  const host = document.createElement("react-rework")
   host.style.cssText = "position: fixed; z-index: 2147483647;"
   const shadow = host.attachShadow({ mode: "open" })
   const sheet = document.createElement("style")

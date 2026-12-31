@@ -6,13 +6,13 @@ export type Snippet = { code: string; lang: BundledLanguage }
 export const snippets = {
   client: {
     lang: "ts",
-    code: 'import "react-puppet";',
+    code: 'import "react-rework";',
   },
   config: {
     lang: "ts",
-    code: `import { withReactPuppet } from "react-puppet/next";
+    code: `import { withReactRework } from "react-rework/next";
 
-export default withReactPuppet({
+export default withReactRework({
   // your Next.js config
 });`,
   },

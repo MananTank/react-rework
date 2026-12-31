@@ -5,10 +5,10 @@ import { Tabs } from "../tabs"
 import { Code } from "./code"
 
 const commands: Record<string, string> = {
-  npm: "npm i -D react-puppet",
-  pnpm: "pnpm add -D react-puppet",
-  Yarn: "yarn add -D react-puppet",
-  Bun: "bun add -d react-puppet",
+  npm: "npm i -D react-rework",
+  pnpm: "pnpm add -D react-rework",
+  Yarn: "yarn add -D react-rework",
+  Bun: "bun add -d react-rework",
 }
 
 export function Install() {

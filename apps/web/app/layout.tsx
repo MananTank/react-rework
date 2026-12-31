@@ -16,9 +16,9 @@ const description =
   "Pick anything on your page and change its props, state and code while you look at it."
 
 export const metadata: Metadata = {
-  title: { default: "React Puppet", template: "%s · React Puppet" },
+  title: { default: "React Rework", template: "%s · React Rework" },
   description,
-  openGraph: { type: "website", siteName: "React Puppet", description },
+  openGraph: { type: "website", siteName: "React Rework", description },
 }
 
 export default function RootLayout({

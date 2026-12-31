@@ -7,7 +7,7 @@ import {
   leaveFile,
   type OpenFile,
   preload,
-  usePuppet,
+  useRework,
   viewFile,
 } from "../store.ts"
 import { highlightOnHover, NoticeBar, SaveButton } from "./code-view.tsx"
@@ -24,7 +24,7 @@ export function CodeSection({
   /** Null while it's looked up. */
   location: SourceLocation | null
 }) {
-  const isOpen = !usePuppet().folded.has("Code")
+  const isOpen = !useRework().folded.has("Code")
   const shown = useShownFile(location, isOpen)
   const isCurrent = !!shown && shown.file.location.file === location?.file
   return (

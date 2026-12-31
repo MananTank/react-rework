@@ -1,8 +1,8 @@
 import type { NextConfig } from "next"
-import { withReactPuppet } from "react-puppet/next"
+import { withReactRework } from "react-rework/next"
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@workspace/ui", "react-puppet"],
+  transpilePackages: ["@workspace/ui", "react-rework"],
 }
 
-export default withReactPuppet(nextConfig)
+export default withReactRework(nextConfig)

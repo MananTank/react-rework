@@ -5,7 +5,7 @@ import {
   closeSettings,
   openSettings,
   startPicking,
-  usePuppet,
+  useRework,
 } from "../store.ts"
 import { ChangesView } from "./changes-view.tsx"
 import { CopyIconButton } from "./copy-button.tsx"
@@ -17,11 +17,11 @@ import { SettingsView } from "./settings-view.tsx"
 import { TreeView } from "./tree-view.tsx"
 
 export function Panel() {
-  return usePuppet().settings ? <SettingsPanel /> : <MainPanel />
+  return useRework().settings ? <SettingsPanel /> : <MainPanel />
 }
 
 function MainPanel() {
-  const { selected, changes, outcomes } = usePuppet()
+  const { selected, changes, outcomes } = useRework()
   const room = useRef<HTMLDivElement>(null)
   useFitSections(room)
   return (
@@ -33,7 +33,7 @@ function MainPanel() {
           label="Pick an element or spacing"
           onClick={startPicking}
         />
-        <h2>{selected?.name ?? "React Puppet"}</h2>
+        <h2>{selected?.name ?? "React Rework"}</h2>
         {selected && (
           <CopyIconButton
             // The next element isn't copied yet.

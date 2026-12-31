@@ -20,7 +20,7 @@ type FileState = {
 
 export type FileSession = ReturnType<typeof createSession>
 
-const NO_SERVER = "Read-only. Add withReactPuppet to next.config to edit."
+const NO_SERVER = "Read-only. Add withReactRework to next.config to edit."
 
 const unsaved = new Set<string>()
 

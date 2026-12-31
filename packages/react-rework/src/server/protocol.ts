@@ -1,12 +1,12 @@
 // What the file server and the page agree on. Imports nothing, so both can use it.
 
 /**
- * Holds "<port>:<token>:<root>". `withReactPuppet` has Next inline it into the
+ * Holds "<port>:<token>:<root>". `withReactRework` has Next inline it into the
  * page. The root is what every file's path is relative to. In a monorepo that's
  * the folder around all the packages.
  */
-export const ENV_NAME = "REACT_PUPPET_FILES"
-export const TOKEN_HEADER = "x-react-puppet-token"
+export const ENV_NAME = "REACT_REWORK_FILES"
+export const TOKEN_HEADER = "x-react-rework-token"
 export const FILE_PATH = "/file"
 
 export type DiskFile = { text: string; version: string }
@@ -30,7 +30,7 @@ export const CHANGES_PATH = "/changes"
 export type Path = (string | number)[]
 
 /** Stands in for a value that JSON can't hold, such as a function. */
-export const OPAQUE_KEY = "react-puppet:opaque"
+export const OPAQUE_KEY = "react-rework:opaque"
 
 /** One component on the page, and the JSX that made it. */
 export type ComponentSite = {
