@@ -4,9 +4,6 @@ Pick anything on your page and change its props, state and code while you look a
 
 ## Install
 
-> [!NOTE]
-> The package isn't on npm yet, so this doesn't work until its first release.
-
 ```bash
 npm i -D react-rework
 ```
@@ -86,3 +83,7 @@ The website and the playground use the package's source, so changes show up righ
 ## Credits
 
 [bippy](https://github.com/aidenybai/bippy) reaches into React. The controls and the way files are saved are adapted from [DialKit](https://www.dialkit.dev), MIT © 2026 Josh Puckett.
+
+### Releasing
+
+Run `pnpm changeset` in any PR that changes the package, and commit the file it adds. Once that's merged, GitHub opens a **Version Packages** PR, which collects the changesets into a new version and the changelog. Merging that one publishes to npm.
