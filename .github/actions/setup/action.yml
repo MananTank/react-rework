@@ -1,0 +1,15 @@
+name: Set up
+description: Install pnpm, Node.js and the dependencies
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        package-manager-cache: false # a release shouldn't trust a shared cache
+
+    - run: pnpm install --frozen-lockfile
+      shell: bash

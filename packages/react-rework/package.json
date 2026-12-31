@@ -1,8 +1,12 @@
 {
   "name": "react-rework",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "type": "module",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MananTank/react-rework.git",
+    "directory": "packages/react-rework"
+  },
   "files": [
     "dist",
     "LICENSE-dialkit"
